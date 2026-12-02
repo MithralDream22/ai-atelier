@@ -1,0 +1,4 @@
+# AI Atelier is run with `python -m atelier` (see README); this file only configures tools.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

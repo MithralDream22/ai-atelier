@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=AI Atelier
+GenericName=AI Image Library
+Comment=Browse, search, sort and organize AI-generated images
+Exec=AppRun %F
+Icon=ai-atelier
+Categories=Graphics;Viewer;
+Keywords=NovelAI;Stable Diffusion;images;gallery;prompts;
+Terminal=false
+StartupNotify=true

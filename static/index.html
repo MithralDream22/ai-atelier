@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Atelier</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<aside id="sidebar">
+  <div class="brand"><span class="logo"></span>AI Atelier</div>
+  <div class="side-scroll">
+    <button class="side-item fav-toggle" id="favToggle" title="Show favorites only (combine with any filter)">
+      <span class="heart">♥</span><span class="lbl">Favorites only</span><span class="count" id="favCount"></span>
+    </button>
+
+    <div class="side-head">Status</div>
+    <div id="statusList"></div>
+    <label class="side-check"><input type="checkbox" id="hideRejected"> Hide rejected in other views</label>
+
+    <div class="side-head">Projects <button class="mini" id="newProject" title="New project">+</button></div>
+    <div id="projectList"></div>
+    <div id="archivedList"></div>
+
+    <div class="side-head">Folders
+      <span class="head-actions">
+        <button class="mini" id="rescanAll" title="Rescan all folders">⟳</button>
+        <button class="mini" id="addFolder" title="Add a folder">+</button>
+      </span>
+    </div>
+    <div id="folderTree"></div>
+    <label class="side-check"><input type="checkbox" id="recursive" checked> Include subfolders</label>
+    <button class="side-link" id="importBB">Import favorites from Breadboard…</button>
+    <button class="side-link" id="quitApp">Quit AI Atelier</button>
+  </div>
+</aside>
+
+<header id="topbar">
+  <div class="search">
+    <svg viewBox="0 0 24 24" class="ico"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+    <input id="q" type="text" spellcheck="false" autocomplete="off"
+      placeholder="Search prompts — blue hair, smile, -nsfw, char:maid, seed:123   ( / )">
+    <button class="mini" id="clearQ" title="Clear search">×</button>
+    <button class="mini" id="helpQ" title="Search syntax">?</button>
+  </div>
+  <div id="activeFilters"></div>
+  <button id="mainPill" class="main-pill"></button>
+  <select id="sort" title="Sort order">
+    <option value="new">Newest first</option>
+    <option value="old">Oldest first</option>
+    <option value="name">Name A→Z</option>
+    <option value="name_desc">Name Z→A</option>
+    <option value="folder">Folder</option>
+    <option value="tagged">Recently sorted</option>
+    <option value="pixels">Largest (upscales)</option>
+    <option value="seed">Seed</option>
+    <option value="random">Random</option>
+  </select>
+  <input id="tileSize" type="range" min="90" max="420" step="10" title="Thumbnail size">
+  <button class="btn ghost" id="togglePanel" title="Toggle info panel (I)">Info</button>
+</header>
+
+<main id="main">
+  <div id="projHeader" class="hidden"></div>
+  <div id="content">
+    <div id="grid" tabindex="0"><div id="gridInner"></div></div>
+    <div id="empty" class="hidden"></div>
+    <div id="notes" class="hidden"></div>
+  </div>
+  <div id="viewer" class="hidden">
+    <div class="v-top">
+      <span id="vName"></span><span id="vPos" class="muted"></span>
+      <span class="spacer"></span>
+      <label class="v-auto" title="After tagging, jump to the next image (A)"><input type="checkbox" id="autoAdvance"> Auto-advance</label>
+      <button class="btn ghost" id="vZoom" title="Toggle 100% zoom (Z)">1:1</button>
+      <button class="btn ghost" id="vClose" title="Back to grid (Esc)">✕</button>
+    </div>
+    <div class="v-stage" id="vStage"><img id="vImg" alt=""></div>
+    <button class="v-nav prev" id="vPrev" title="Previous (←)">‹</button>
+    <button class="v-nav next" id="vNext" title="Next (→)">›</button>
+    <div class="v-bottom" id="vBottom"></div>
+  </div>
+</main>
+
+<footer id="statusbar">
+  <span id="sbCount"></span>
+  <span id="sbSel"></span>
+  <span id="sbHint" class="hint"></span>
+  <span class="spacer"></span>
+  <span id="sbScan"></span>
+  <span id="sbThumbs"></span>
+</footer>
+
+<aside id="panel"></aside>
+
+<div id="popover" class="hidden"></div>
+<div id="modal" class="hidden"><div class="modal-box" id="modalBox"></div></div>
+<div id="toasts"></div>
+
+<script src="/static/vendor/note-editor.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
