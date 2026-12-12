@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.1
+
+- Show in folder on KDE reuses your open Dolphin window (a new tab, or the tab that already shows the
+  folder) instead of opening a new window each time, selects the file, and brings Dolphin to the front,
+  also on Wayland.
+
+## 1.3.0
+
+- **Open in GIMP** button and `G` shortcut (finds GIMP, GIMP 3, or the Flatpak version; `--gimp` to override).
+- **Copy image** button and `Ctrl+C` shortcut: copies the picture itself, ready to paste.
+- Notes can be edited from Posting Organizer as well. Changes made there appear here live, and if both
+  apps save the same note at once, a banner asks which version to keep instead of losing one.
+
 ## 1.2.1 — first public release
 
 - Gallery for very large folders: SQLite index, cached WebP thumbnails, virtualised grid.

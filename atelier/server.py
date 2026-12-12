@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import search as searchmod
-from .db import STATUSES, Database
+from .db import STATUSES, Database, NoteConflict
 
 APP_NAME = "AI Atelier"
 APP_HOST = "ai-atelier.localhost"     # used for the app window so it gets its own window class / app id
@@ -43,6 +43,7 @@ class App:
         self.tag_gen = 0
         self.watcher = None
         self.main_project = None          # never persisted: always off at start-up
+        self.gimp_cmd = ""                # custom command (--gimp); empty = find GIMP automatically
         self.last_seen = 0.0              # last time a browser tab polled
         self.bye_at = 0.0
         self.quit_event = threading.Event()
@@ -163,6 +164,7 @@ class App:
             "statuses": [dict(code=s[0], key=s[1], label=s[2], key_hint=s[3], color=s[4])
                          for s in STATUSES],
             "trigram": self.db.trigram,
+            "notes_sig": self.db.notes_signature(),
             "platform": sys.platform,
         }
 
@@ -300,13 +302,122 @@ def _default_file_manager(env):
         return ""
 
 
+# ---------------------------------------------------------------- bringing a window to the front on KDE
+# On Wayland a program may only raise another program's window if it hands over an
+# "activation token", which only the focused window can get. Our server has no window,
+# so Dolphin would open the folder in its existing window but stay hidden behind the
+# browser (KDE bug 479491). A short KWin script may activate any window, so we ask KWin
+# itself to bring Dolphin forward. This works on X11 too and does nothing outside KDE.
+
+_KWIN_SCRIPT = r"""
+(function () {
+    var folder = %(folder)s, base = %(base)s;
+    var wins = (typeof workspace.windowList === "function") ? workspace.windowList() : workspace.clientList();
+    var match = null, last = null;
+    for (var i = 0; i < wins.length; i++) {
+        var w = wins[i];
+        if (String(w.resourceClass || "").toLowerCase().indexOf(%(cls)s) < 0) continue;
+        last = w;                                   // stacking order: the last one is the topmost
+        var cap = String(w.caption || "").toLowerCase();
+        if ((base && cap.indexOf(base) === 0) || (folder && cap.indexOf(folder) >= 0)) match = w;
+    }
+    var w = match || last;
+    if (!w) return;
+    if (w.minimized) w.minimized = false;
+    if (typeof workspace.windowList === "function") workspace.activeWindow = w;   // KWin 6
+    else workspace.activeClient = w;                                              // KWin 5
+})();
+"""
+
+
+def _dbus(dest, path, method, *args, timeout=4):
+    """Call a session D-Bus method with whichever command-line tool is installed.
+    Returns the printed reply, or None if the call failed."""
+    iface, _, name = method.rpartition(".")
+    tools = []
+    if shutil.which("dbus-send"):
+        tools.append(["dbus-send", "--session", "--print-reply", f"--dest={dest}", path, method,
+                      *[(f"int32:{a}" if isinstance(a, int) else f"string:{a}") for a in args]])
+    if shutil.which("gdbus"):
+        tools.append(["gdbus", "call", "--session", "--dest", dest, "--object-path", path,
+                      "--method", method, *[str(a) for a in args]])
+    for q in ("qdbus6", "qdbus", "qdbus-qt5"):
+        if shutil.which(q):
+            tools.append([q, dest, path, method, *[str(a) for a in args]])
+            break
+    for cmd in tools:
+        try:
+            r = subprocess.run(cmd, env=clean_env(), timeout=timeout, capture_output=True, text=True)
+            if r.returncode == 0:
+                return r.stdout
+        except Exception:
+            pass
+    return None
+
+
+def kwin_raise(window_class, folder="", tag="app"):
+    """Bring the topmost window whose class contains `window_class` to the front, preferring
+    one whose title names `folder`. Returns True if KWin ran the script."""
+    import json
+    import re
+    import tempfile
+    folder = os.path.abspath(folder).rstrip(os.sep) if folder else ""
+    script = _KWIN_SCRIPT % {"folder": json.dumps(folder.lower()), "cls": json.dumps(window_class.lower()),
+                             "base": json.dumps(os.path.basename(folder).lower())}
+    fd, path = tempfile.mkstemp(prefix=f"{tag}-raise-", suffix=".js")
+    with os.fdopen(fd, "w") as f:
+        f.write(script)
+    name = os.path.basename(path)[:-3]
+    try:
+        out = _dbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.loadScript", path, name)
+        nums = re.findall(r"-?\d+", out or "")
+        if not nums or int(nums[-1]) < 0:
+            return False
+        sid = int(nums[-1])
+        ran = (_dbus("org.kde.KWin", f"/Scripting/Script{sid}", "org.kde.kwin.Script.run") is not None   # KWin 6
+               or _dbus("org.kde.KWin", f"/{sid}", "org.kde.kwin.Script.run") is not None)                 # KWin 5
+        if not ran:
+            ran = _dbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.start") is not None
+        if ran:
+            time.sleep(1.0)        # KWin reads the file in the background; unloading too early cancels it
+        return ran
+    finally:
+        _dbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", name)
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def _raise_later(window_class, folder, tag, delays=(0.6, 0.8)):
+    """Raise once Dolphin has switched to the folder (~0.6 s), and again ~2.4 s later for a slow start."""
+    import threading
+
+    def run():
+        for d in delays:
+            time.sleep(d)
+            try:
+                kwin_raise(window_class, folder, tag)
+            except Exception:
+                pass
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _show_in_dolphin(path, launch, tag):
+    """Hand the file to the running Dolphin (a tab in the existing window, or the tab that
+    already shows the folder, with the file selected), the way KDE's own 'open folder'
+    does, then bring that window to the front."""
+    subprocess.Popen(["dolphin", "--select", path], **launch)
+    if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"):
+        _raise_later("dolphin", os.path.dirname(os.path.abspath(path)), tag)
+    return "dolphin"
+
+
 def reveal_linux(path):
     """Open the file manager with the file selected.
 
-    Dolphin gets `--new-window --select`: when Dolphin is already running, both its
-    D-Bus ShowItems handler and a plain `--select` can fail to show or select the
-    file (KDE bugs 467978 / 479491); a new window always works. Other file managers
-    use the freedesktop FileManager1 D-Bus interface, then their own --select flags.
+    Dolphin reuses its running window (see _show_in_dolphin). Other file managers get
+    the freedesktop FileManager1 D-Bus interface, then their own --select flags.
     """
     import pathlib
     env = clean_env()
@@ -315,8 +426,7 @@ def reveal_linux(path):
     fm = _default_file_manager(env)
     kde = "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper()
     if shutil.which("dolphin") and ("dolphin" in fm or (kde and not fm)):
-        subprocess.Popen(["dolphin", "--new-window", "--select", path], **launch)
-        return "dolphin"
+        return _show_in_dolphin(path, launch, "ai-atelier")
     direct = {"nautilus": ["nautilus", "--select", path], "nemo": ["nemo", path],
               "caja": ["caja", "--select", path]}
     for name, cmd in direct.items():
@@ -339,7 +449,9 @@ def reveal_linux(path):
                 return "dbus"
         except Exception:
             pass
-    for name, args in (("dolphin", ["--new-window", "--select", path]), ("nautilus", ["--select", path]),
+    if shutil.which("dolphin"):
+        return _show_in_dolphin(path, launch, "ai-atelier")
+    for name, args in (("nautilus", ["--select", path]),
                        ("caja", ["--select", path]), ("nemo", [path]), ("thunar", [os.path.dirname(path)]),
                        ("pcmanfm-qt", [os.path.dirname(path)])):
         if shutil.which(name):
@@ -347,6 +459,50 @@ def reveal_linux(path):
             return name
     subprocess.Popen(["xdg-open", os.path.dirname(path)], **launch)
     return "xdg-open"
+
+
+def gimp_command(custom=""):
+    """The command that starts GIMP, as a list, or None if GIMP wasn't found."""
+    if custom.strip():
+        import shlex
+        return shlex.split(custom)
+    for name in ("gimp", "gimp-3.0", "gimp-2.10", "gimp-3", "gimp-2.99"):
+        p = shutil.which(name)
+        if p:
+            return [p]
+    if shutil.which("flatpak"):
+        try:
+            if subprocess.run(["flatpak", "info", "org.gimp.GIMP"], env=clean_env(), timeout=5,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+                return ["flatpak", "run", "org.gimp.GIMP"]
+        except Exception:
+            pass
+    if sys.platform.startswith("win"):
+        import glob
+        for base in (os.environ.get("PROGRAMFILES", ""), os.environ.get("LOCALAPPDATA", "") + r"\Programs"):
+            hits = sorted(glob.glob(os.path.join(base, "GIMP*", "bin", "gimp-*.exe")), reverse=True)
+            if hits:
+                return [hits[0]]
+    if sys.platform == "darwin" and os.path.exists("/Applications/GIMP.app"):
+        return ["open", "-a", "GIMP"]
+    return None
+
+
+def open_in_gimp(path, custom=""):
+    """Open a file in GIMP; falls back to the default app when GIMP isn't found."""
+    cmd = gimp_command(custom)
+    if not cmd:
+        if sys.platform.startswith("win"):
+            os.startfile(path)  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", path])
+        else:
+            subprocess.Popen(["xdg-open", path], env=clean_env(), start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return "default app"
+    subprocess.Popen([*cmd, path], env=clean_env(), start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return "gimp"
 
 
 def make_handler(app: App):
@@ -471,7 +627,8 @@ def make_handler(app: App):
                 if not self._host_ok():
                     return self.send_error_json(403, f"forbidden host: {self.headers.get('Host')} — AI Atelier only answers on localhost addresses")
                 p = urlparse(self.path).path
-                if p == "/api/bye":           # sent by navigator.sendBeacon on page close
+                if p == "/api/bye":
+                    self.rfile.read(int(self.headers.get("Content-Length") or 0))   # drain the beacon body           # sent by navigator.sendBeacon on page close
                     app.bye_at = time.time()
                     return self.send_json({"ok": True})
                 if "application/json" not in (self.headers.get("Content-Type") or ""):
@@ -502,8 +659,18 @@ def make_handler(app: App):
                     nid = app.db.note_create(int(b["project_id"]), b.get("title", ""), b.get("body", ""))
                     return self.send_json({"ok": True, "id": nid})
                 if p == "/api/notes/update":
-                    app.db.note_update(int(b["id"]), b.get("title"), b.get("body"), b.get("pinned"))
-                    return self.send_json({"ok": True, "updated": time.time()})
+                    try:
+                        updated = app.db.note_update(int(b["id"]), b.get("title"), b.get("body"), b.get("pinned"),
+                                                     b.get("base_updated"), bool(b.get("force")))
+                    except NoteConflict as e:
+                        return self.send_json({"error": "conflict", "note": e.current}, 409)
+                    return self.send_json({"ok": True, "updated": updated})
+                if p == "/api/gimp":
+                    rows = app.paths_for([b["id"]])
+                    if not rows or not os.path.exists(rows[0][1]):
+                        raise ValueError("The file is missing")
+                    used = open_in_gimp(rows[0][1], app.gimp_cmd)
+                    return self.send_json({"ok": True, "used": used})
                 if p == "/api/notes/delete":
                     app.db.note_delete(int(b["id"]))
                     return self.send_json({"ok": True})

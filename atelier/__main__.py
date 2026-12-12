@@ -120,6 +120,8 @@ def main():
     ap.add_argument("--exit-when-idle", action="store_true",
                     help="stop the server shortly after the last window is closed")
     ap.add_argument("--add", action="append", default=[], help="add a folder to the library")
+    ap.add_argument("--gimp", default=os.environ.get("ATELIER_GIMP", ""),
+                    help='command that starts GIMP (default: found automatically), e.g. "flatpak run org.gimp.GIMP"')
     ap.add_argument("--no-desktop-entry", action="store_true",
                     help="Linux: don't install the menu entry / icon used by task bars")
     ap.add_argument("--remove-desktop-entry", action="store_true",
@@ -153,6 +155,7 @@ def main():
                           a.workers or None)
     scanner = Scanner(db, thumbs, skip_dirs=[a.data_dir])
     app = App(db, scanner, thumbs, a.data_dir)
+    app.gimp_cmd = a.gimp
     watcher = FolderWatcher(scanner, db, skip_dirs=[a.data_dir])
     app.watcher = watcher
 
