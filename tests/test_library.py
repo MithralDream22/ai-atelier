@@ -122,3 +122,14 @@ def test_note_conflict_guard(lib):
     sig = db.notes_signature()
     db.note_delete(nid)
     assert db.notes_signature() != sig
+
+
+def test_note_stamp_always_increases(lib, monkeypatch):
+    """Two saves within one tick of a coarse clock (Windows) must still get different stamps."""
+    import atelier.db
+    db = lib.db
+    nid = db.note_create(lib.app.project_create("Clock", "#00ff00"), "t", "a")
+    monkeypatch.setattr(atelier.db.time, "time", lambda: 1000.0)
+    first = db.note_update(nid, body="b")
+    second = db.note_update(nid, body="c")
+    assert second > first >= 1000.0

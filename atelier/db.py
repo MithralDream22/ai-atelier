@@ -214,11 +214,16 @@ class Database:
         if not sets:
             return None
         now = None
-        if content:
-            now = time.time()
-            sets.append("updated=?"); args.append(now)
         with self.write_lock:
             c = self.conn()
+            if content:
+                # Every content save must get a new, larger stamp, or the other app can't tell
+                # that the note changed (Windows' clock only ticks every ~15 ms).
+                prev = c.execute("SELECT updated FROM notes WHERE id=?", (nid,)).fetchone()
+                now = time.time()
+                if prev and prev[0] is not None and now <= prev[0]:
+                    now = prev[0] + 0.001
+                sets.append("updated=?"); args.append(now)
             c.execute(f"UPDATE notes SET {', '.join(sets)} WHERE id=?", [*args, nid])
             c.commit()
         return now

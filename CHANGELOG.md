@@ -5,6 +5,7 @@
 - Show in folder on KDE reuses your open Dolphin window (a new tab, or the tab that already shows the
   folder) instead of opening a new window each time, selects the file, and brings Dolphin to the front,
   also on Wayland.
+- Notes saved twice in quick succession on Windows now always count as changed for Posting Organizer.
 
 ## 1.3.0
 
