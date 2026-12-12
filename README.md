@@ -177,11 +177,20 @@ tracking to-dos. Notes save automatically, and you can pin and search them.
 - **＋ Prompt** inserts the selected image's full prompt, character prompts and settings as a copyable
   block.
 
+Notes are shared with **Posting Organizer**, the companion app for planning posts, if you use it: both apps edit the same
+notes, and changes made in one appear in the other within a couple of seconds. If both apps change the
+same note at the same moment, a banner asks which version to keep instead of overwriting either.
+
 ### Files
 
 With images selected, the info panel offers *Copy to folder…*, *Move to folder…* and *Move to trash…*. Moving
 to the trash asks first and is recoverable. **Show in folder** opens your file manager with the image
 selected.
+
+- **GIMP** (`G`) opens the image in GIMP. AI Atelier finds GIMP on its own, including the Flatpak version.
+  If yours is somewhere unusual, start AI Atelier with `--gimp "<command>"`.
+- **Copy image** (`Ctrl+C`) puts the picture itself on the clipboard, ready to paste into GIMP, a chat or
+  an upload box. Images that aren't PNG are converted to PNG on the way.
 
 ### Coming from Breadboard
 
@@ -220,6 +229,8 @@ text.
 | Enter / Space | Open or close the viewer |
 | F · 1 · 2 · 3 · 4 · 0 | Favorite · statuses · clear status |
 | P | Add to / remove from projects |
+| G | Open in GIMP |
+| Ctrl+C | Copy the image to the clipboard |
 | Ctrl+A | Select everything in the view |
 | Esc | Close the viewer, then clear the selection |
 | / or Ctrl+F | Search |
@@ -242,6 +253,7 @@ Add these after `start.bat`, `bash start.sh` or the AppImage:
 | `--thumb-size 512` | Sharper thumbnails (the cache gets bigger) |
 | `--watch 120` | Full rescan interval in seconds; live watching handles everything in between |
 | `--add PATH` | Add a folder to the library on start |
+| `--gimp "flatpak run org.gimp.GIMP"` | The command that starts GIMP, if it isn't found automatically |
 | `--no-desktop-entry` | Linux: don't add the menu entry, icon or KDE window rule |
 | `--remove-desktop-entry` | Linux: remove them, then exit |
 
@@ -265,8 +277,10 @@ To back up your sorting and notes, copy `library.db`.
 - **"Could not listen on port 8642":** another program uses the port. Start with `--port 8643`.
 - **An old version keeps opening:** a newer AI Atelier stops an older running version automatically. If
   something still looks outdated, use *Quit AI Atelier* and start again.
-- **Show in folder with Dolphin opens a new window each time:** this is intentional. Dolphin often fails to
-  select the file when it reuses a window that's already open.
+- **Show in folder on KDE:** the file opens in your existing Dolphin window, in a new tab or in the tab
+  already showing that folder, and Dolphin is brought to the front. If Dolphin opens the folder but
+  doesn't select the file, update Dolphin: older versions sometimes lost the selection when reusing a
+  window.
 - **The task bar shows the browser's icon on Linux:** start AI Atelier from a terminal. The `app window:`
   line it prints names the browser being used; include it when you report the problem.
 

@@ -73,6 +73,12 @@ CREATE INDEX IF NOT EXISTS notes_project ON notes(project_id, updated);
 """
 
 
+class NoteConflict(Exception):
+    def __init__(self, current):
+        super().__init__("note changed elsewhere")
+        self.current = current
+
+
 class Database:
     def __init__(self, path: str):
         self.path = path
@@ -187,7 +193,17 @@ class Database:
             c.commit()
             return cur.lastrowid
 
-    def note_update(self, nid, title=None, body=None, pinned=None):
+    def note_update(self, nid, title=None, body=None, pinned=None, base_updated=None, force=False):
+        """Save a note. Notes can also be edited by Posting Organizer, so unless force is
+        set a content save only happens when the note still carries the 'updated' stamp the
+        editor loaded; otherwise NoteConflict is raised with the current note."""
+        content = title is not None or body is not None
+        if content and not force and base_updated is not None:
+            cur = self.note_get(nid)
+            if cur is None:
+                raise ValueError("This note no longer exists (it was deleted in the other app)")
+            if abs(cur["updated"] - float(base_updated)) > 1e-6:
+                raise NoteConflict(cur)
         sets, args = [], []
         if title is not None:
             sets.append("title=?"); args.append(title)
@@ -196,13 +212,25 @@ class Database:
         if pinned is not None:
             sets.append("pinned=?"); args.append(1 if pinned else 0)
         if not sets:
-            return
-        if title is not None or body is not None:
-            sets.append("updated=?"); args.append(time.time())
+            return None
+        now = None
         with self.write_lock:
             c = self.conn()
+            if content:
+                # Every content save must get a new, larger stamp, or the other app can't tell
+                # that the note changed (Windows' clock only ticks every ~15 ms).
+                prev = c.execute("SELECT updated FROM notes WHERE id=?", (nid,)).fetchone()
+                now = time.time()
+                if prev and prev[0] is not None and now <= prev[0]:
+                    now = prev[0] + 0.001
+                sets.append("updated=?"); args.append(now)
             c.execute(f"UPDATE notes SET {', '.join(sets)} WHERE id=?", [*args, nid])
             c.commit()
+        return now
+
+    def notes_signature(self):
+        """Changes whenever any note is created, edited or deleted (by either app)."""
+        return list(self.conn().execute("SELECT COUNT(*), IFNULL(MAX(updated), 0) FROM notes").fetchone())
 
     def note_delete(self, nid):
         with self.write_lock:

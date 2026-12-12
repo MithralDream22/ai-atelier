@@ -12,13 +12,13 @@ const api = {
   async get(url) {
     const r = await fetch(url);
     const d = await r.json();
-    if (!r.ok) throw new Error(d.error || r.statusText);
+    if (!r.ok) throw Object.assign(new Error(d.error || r.statusText), { status: r.status, data: d });
     return d;
   },
   async post(url, body) {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || r.statusText);
+    if (!r.ok) throw Object.assign(new Error(d.error || r.statusText), { status: r.status, data: d });
     return d;
   },
 };
@@ -520,7 +520,32 @@ function renderViewerBar() {
   const id = S.ids[S.focus];
   $('#vBottom').innerHTML = statusButtonsHTML([id]) +
     `<button class="sbtn" data-act="pick-project">＋ Project <span class="k">P</span></button>` +
-    projectChipsHTML([id], true);
+    projectChipsHTML([id], true) +
+    `<span class="spacer" style="flex:1"></span><button class="sbtn" data-act="gimp" title="Open in GIMP">GIMP <span class="k">G</span></button>` +
+    `<button class="sbtn" data-act="copy-image" title="Copy the image to the clipboard">Copy <span class="k">Ctrl+C</span></button>`;
+}
+
+async function openInGimp(id) {
+  try {
+    const r = await api.post('/api/gimp', { id });
+    toast(r.used === 'gimp' ? 'Opening in GIMP…' : 'GIMP was not found, so the file opened in your default app. Start AI Atelier with --gimp "<command>" to set it.', r.used !== 'gimp');
+  } catch (e) { toast(e.message, true); }
+}
+async function copyImage(id) {
+  // Browsers only put PNG on the clipboard, so other formats are converted first.
+  try {
+    const blob = await (await fetch(`/file/${id}`)).blob();
+    let png = blob;
+    if (blob.type !== 'image/png') {
+      const bmp = await createImageBitmap(blob);
+      const cv = document.createElement('canvas');
+      cv.width = bmp.width; cv.height = bmp.height;
+      cv.getContext('2d').drawImage(bmp, 0, 0);
+      png = await new Promise(r => cv.toBlob(r, 'image/png'));
+    }
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    toast('Image copied');
+  } catch (e) { toast('Copying the image failed: ' + e.message, true); }
 }
 $('#vClose').onclick = closeViewer;
 $('#vPrev').onclick = () => moveFocus(S.focus - 1);
@@ -670,6 +695,8 @@ function helpHTML() {
       ${S.statuses.filter(s => s.code).map(s => k([s.key_hint], s.label)).join('')}
       ${k(['0'], 'Clear status')}
       ${k(['P'], 'Add to / remove from projects')}
+      ${k(['G'], 'Open in GIMP')}
+      ${k(['Ctrl', 'C'], 'Copy image to clipboard')}
       ${k(['Ctrl', 'A'], 'Select all in view')}
       ${k(['Esc'], 'Close viewer / clear selection')}
       ${k(['/'], 'Search')}
@@ -693,6 +720,8 @@ function detailHTML(d) {
     <div class="p-actions">
       <button class="btn small" data-act="viewer">View <kbd>Enter</kbd></button>
       <button class="btn small" data-act="reveal">Show in folder</button>
+      <button class="btn small" data-act="gimp" title="Open in GIMP">GIMP <kbd>G</kbd></button>
+      <button class="btn small" data-act="copy-image" title="Copy the image to the clipboard, ready to paste">Copy image <kbd>Ctrl+C</kbd></button>
       <button class="btn small" data-act="open">Open</button>
       <button class="btn small" data-act="copy" data-k="${stash(d.path)}" data-label="Path copied">Copy path</button>
     </div></div>`;
@@ -768,6 +797,8 @@ async function panelClick(e) {
     case 'viewer': if (S.focus >= 0) openViewer(S.focus); break;
     case 'reveal': if (focusId != null) api.post('/api/reveal', { id: focusId }).catch(err => toast(err.message, true)); break;
     case 'open': if (focusId != null) api.post('/api/open', { id: focusId }).catch(err => toast(err.message, true)); break;
+    case 'gimp': if (focusId != null) openInGimp(focusId); break;
+    case 'copy-image': if (focusId != null) copyImage(focusId); break;
     case 'copy': copyText(TEXTS.get(t.dataset.k) ?? '', t.dataset.label || 'Copied'); break;
     case 'tag': {
       const tagText = cleanTag(t.textContent);
@@ -1355,7 +1386,7 @@ function md(src, tasks = true) {
 }
 
 // ------------------------------------------------------------------ notes
-const N = { pid: null, list: [], cur: null, dirty: false, saving: null, q: '', ed: null };
+const N = { pid: null, list: [], cur: null, dirty: false, saving: null, q: '', ed: null, conflict: null };
 const NOTE_MODES = { live: 'Live preview', source: 'Source', split: 'Split', read: 'Reading' };
 const notesEl = $('#notes');
 
@@ -1392,7 +1423,7 @@ function renderNoteList() {
 async function selectNote(id) {
   await flushNote();
   try { N.cur = await api.get('/api/notes/' + id); } catch (e) { return toast(e.message, true); }
-  N.dirty = false;
+  N.dirty = false; N.conflict = null;
   renderNoteList();
   renderEditor();
 }
@@ -1425,6 +1456,7 @@ function renderEditor() {
       <span class="sep"></span>
       <button class="tb" data-n="ins-images" title="Insert the images currently selected in the Images tab">＋ Selected images</button>
       <button class="tb" data-n="ins-prompt" title="Insert the prompt and settings of the selected image">＋ Prompt</button></div>
+    <div class="n-conflict"></div>
     <div class="n-body ${mode}"><div class="n-cm"></div><div class="n-preview md"></div></div>
     <div class="n-foot"><span class="wc"></span><span>Created ${new Date(N.cur.created * 1000).toLocaleDateString()}</span>
       <span class="spacer" style="flex:1"></span><span>Ctrl+B bold · Ctrl+I italic · Ctrl+K link · Ctrl+Z undo</span></div>`;
@@ -1443,7 +1475,8 @@ function renderEditor() {
   });
   updatePreview();
   updateWordCount();
-  setSaved(N.dirty ? 'Unsaved' : 'Saved');
+  showConflict();
+  setSaved(N.conflict ? 'Not saved' : N.dirty ? 'Unsaved' : 'Saved');
   $('.n-title', ed).addEventListener('input', e => {
     N.cur.title = e.target.value; markDirty();
     const item = notesEl.querySelector(`.n-item[data-note="${N.cur.id}"] .t span:last-child`);
@@ -1464,11 +1497,12 @@ function updatePreview() {
 }
 const schedulePreview = debounce(() => { updatePreview(); updateWordCount(); }, 120);
 const scheduleSave = debounce(() => saveNote(), 700);
-function markDirty() { N.dirty = true; setSaved('Unsaved…'); scheduleSave(); }
+function markDirty() { N.dirty = true; setSaved('Unsaved…'); if (!N.conflict) scheduleSave(); }
 
-async function saveNote(keepalive = false) {
-  if (!N.cur || !N.dirty) return;
-  const body = { id: N.cur.id, title: N.cur.title, body: N.cur.body };
+async function saveNote(keepalive = false, force = false) {
+  if (!N.cur || (!N.dirty && !force) || (N.conflict && !force)) return;
+  // base_updated lets the server refuse the save if Posting Organizer changed the note meanwhile
+  const body = { id: N.cur.id, title: N.cur.title, body: N.cur.body, base_updated: N.cur.updated, force };
   N.dirty = false;
   if (keepalive) {
     try { fetch('/api/notes/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true }); } catch { }
@@ -1476,17 +1510,41 @@ async function saveNote(keepalive = false) {
   }
   setSaved('Saving…');
   try {
-    await api.post('/api/notes/update', body);
+    const r = await api.post('/api/notes/update', body);
+    if (N.cur && N.cur.id === body.id && r.updated) N.cur.updated = r.updated;
+    if (N.conflict) { N.conflict = null; showConflict(); }
     setSaved('Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     const item = N.list.find(n => n.id === body.id);
     if (item) { item.title = body.title; item.snippet = body.body.slice(0, 160); item.updated = Date.now() / 1000; renderNoteList(); }
   } catch (e) {
     N.dirty = true;
+    if (e.status === 409) { N.conflict = e.data.note; showConflict(); setSaved('Not saved'); return; }
     setSaved('Not saved!');
     toast('Saving the note failed: ' + e.message, true);
   }
 }
-async function flushNote(keepalive = false) { if (N.dirty) await saveNote(keepalive); }
+async function flushNote(keepalive = false) { if (N.dirty && !N.conflict) await saveNote(keepalive); }
+
+function showConflict() {
+  const slot = $('.n-conflict', notesEl);
+  if (!slot) return;
+  slot.innerHTML = N.conflict ? `<div class="conflict">⚠ This note was changed in Posting Organizer while you were editing it here.
+      <span class="spacer" style="flex:1"></span><button class="btn small" data-conflict="theirs">Load their version</button>
+      <button class="btn small" data-conflict="mine">Keep mine (overwrite)</button></div>` : '';
+}
+
+// Posting Organizer can edit the same notes: pick up its changes while this app is open
+async function notesChangedElsewhere() {
+  if (S.view !== 'notes' || !N.pid) return;
+  await loadNoteList();
+  if (!N.cur) return;
+  let fresh;
+  try { fresh = await api.get('/api/notes/' + N.cur.id); }
+  catch { N.cur = null; N.dirty = false; renderEditor(); toast('This note was deleted in Posting Organizer', true); return; }
+  if (Math.abs(fresh.updated - N.cur.updated) < 1e-6) return;
+  if (!N.dirty) { N.cur = fresh; renderNoteList(); renderEditor(); toast('Note updated from Posting Organizer'); }
+  else { N.conflict = fresh; showConflict(); setSaved('Not saved'); }
+}
 
 function mdAction(kind) {
   const e = N.ed;
@@ -1514,6 +1572,12 @@ function mdAction(kind) {
 }
 
 notesEl.addEventListener('click', async e => {
+  const cf = e.target.closest('[data-conflict]');
+  if (cf) {
+    if (cf.dataset.conflict === 'mine') await saveNote(false, true);
+    else { N.cur = N.conflict; N.conflict = null; N.dirty = false; renderNoteList(); renderEditor(); }
+    return;
+  }
   const item = e.target.closest('[data-note]');
   if (item) { selectNote(+item.dataset.note); return; }
   const tool = e.target.closest('[data-md]');
@@ -1647,6 +1711,9 @@ async function poll() {
       S.statuses = st.statuses;
       S.statusBy = Object.fromEntries(st.statuses.map(s => [s.code, s]));
     }
+    const sig = JSON.stringify(st.notes_sig);
+    if (!first && S.notesSig !== undefined && sig !== S.notesSig) notesChangedElsewhere();
+    S.notesSig = sig;
     if (st.main_project !== S.mainProject) {
       S.mainProject = st.main_project;
       renderMainPill(); renderSidebar(); renderProjectHeader(false);
@@ -1711,6 +1778,11 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (ctrl && k.toLowerCase() === 'f') { e.preventDefault(); qInput.focus(); qInput.select(); return; }
+  if (ctrl && k.toLowerCase() === 'c' && !e.shiftKey && !String(window.getSelection() || '')) {
+    const id = S.focus >= 0 ? S.ids[S.focus] : (S.selected.size ? [...S.selected][0] : null);
+    if (id != null) { e.preventDefault(); copyImage(id); }
+    return;
+  }
   if (ctrl || e.altKey) return;
   switch (k) {
     case 'Enter': case ' ':
@@ -1722,6 +1794,7 @@ document.addEventListener('keydown', e => {
       else { S.selected.clear(); selectionChanged(); }
       return;
     case 'f': case 'F': toggleFav(); return;
+    case 'g': case 'G': { const id = S.focus >= 0 ? S.ids[S.focus] : (S.selected.size ? [...S.selected][0] : null); if (id != null) openInGimp(id); return; }
     case '0': case '`': setStatus(0); return;
     case 'p': case 'P': e.preventDefault(); openProjectPicker(); return;
     case 'i': case 'I': setPanel(!prefs.panel); return;

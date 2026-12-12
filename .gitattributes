@@ -1,0 +1,6 @@
+* text=auto
+*.sh text eol=lf
+AppRun text eol=lf
+*.bat text eol=crlf
+*.png binary
+static/vendor/** linguist-vendored

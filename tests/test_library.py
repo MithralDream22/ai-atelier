@@ -2,6 +2,8 @@
 import os
 import shutil
 
+import pytest
+
 from conftest import novelai_comment, save_novelai_png
 
 
@@ -98,3 +100,36 @@ def test_thumbnail(lib, tmp_path):
     from PIL import Image
     with Image.open(dst) as im:
         assert max(im.size) == 128
+
+
+def test_note_conflict_guard(lib):
+    db = lib.db
+    pid = lib.app.project_create("Notes", "#ff0000")
+    nid = db.note_create(pid, "Plan", "first")
+    loaded = db.note_get(nid)
+    # the other app saves first …
+    stamp = db.note_update(nid, body="from the other app", base_updated=loaded["updated"])
+    assert stamp and stamp > loaded["updated"]
+    # … so a save based on the old version is refused with the current text
+    from atelier.db import NoteConflict
+    with pytest.raises(NoteConflict) as exc:
+        db.note_update(nid, body="stale edit", base_updated=loaded["updated"])
+    assert exc.value.current["body"] == "from the other app"
+    # forcing overwrites; pinning never conflicts
+    db.note_update(nid, body="mine", base_updated=loaded["updated"], force=True)
+    db.note_update(nid, pinned=True, base_updated=0)
+    assert db.note_get(nid)["body"] == "mine"
+    sig = db.notes_signature()
+    db.note_delete(nid)
+    assert db.notes_signature() != sig
+
+
+def test_note_stamp_always_increases(lib, monkeypatch):
+    """Two saves within one tick of a coarse clock (Windows) must still get different stamps."""
+    import atelier.db
+    db = lib.db
+    nid = db.note_create(lib.app.project_create("Clock", "#00ff00"), "t", "a")
+    monkeypatch.setattr(atelier.db.time, "time", lambda: 1000.0)
+    first = db.note_update(nid, body="b")
+    second = db.note_update(nid, body="c")
+    assert second > first >= 1000.0
