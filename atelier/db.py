@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import threading
+import uuid
 import time
 import zlib
 
@@ -90,6 +91,11 @@ class Database:
         cols = {r[1] for r in c.execute("PRAGMA table_info(projects)")}
         if "archived" not in cols:
             c.execute("ALTER TABLE projects ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+        if "uuid" not in cols:      # stable id for companion apps (Atelier Link): survives renames
+            c.execute("ALTER TABLE projects ADD COLUMN uuid TEXT")
+        for (pid,) in c.execute("SELECT id FROM projects WHERE uuid IS NULL").fetchall():
+            c.execute("UPDATE projects SET uuid=? WHERE id=?", (str(uuid.uuid4()), pid))
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS projects_uuid ON projects(uuid)")
         row = c.execute("SELECT sql FROM sqlite_master WHERE name='search'").fetchone()
         if row is None:
             try:
@@ -144,8 +150,8 @@ class Database:
             "JOIN images i ON i.id = ip.image_id AND i.missing = 0 GROUP BY ip.project_id"))
         notes = dict(c.execute("SELECT project_id, COUNT(*) FROM notes GROUP BY project_id"))
         return [dict(id=r[0], name=r[1], color=r[2], archived=bool(r[3]),
-                     count=counts.get(r[0], 0), notes=notes.get(r[0], 0))
-                for r in c.execute("SELECT id, name, color, archived FROM projects "
+                     count=counts.get(r[0], 0), notes=notes.get(r[0], 0), uuid=r[4])
+                for r in c.execute("SELECT id, name, color, archived, uuid FROM projects "
                                    "ORDER BY name COLLATE NOCASE")]
 
     def project_stats(self, pid):

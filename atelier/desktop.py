@@ -73,8 +73,9 @@ def _browser_prefixes(browser_exe):
     return names
 
 
-def install(browser_exe=None):
-    """Install/refresh the .desktop entries and icon. Returns True if anything changed."""
+def install(browser_exe=None, electron=False):
+    """Install/refresh the .desktop entries and icon. Returns True if anything changed.
+    electron: the desktop app (its own window class ai-atelier) — no browser app-id aliases needed."""
     if not sys.platform.startswith("linux"):
         return False
     share = _data_home()
@@ -104,7 +105,7 @@ def install(browser_exe=None):
     apps = os.path.join(share, "applications")
     main = base + "Keywords=NovelAI;Stable Diffusion;images;gallery;prompts;\n" + f"StartupWMClass={WM_CLASS}\n"
     changed |= _write_if_changed(os.path.join(apps, "ai-atelier.desktop"), main.encode())
-    for prefix in _browser_prefixes(browser_exe):
+    for prefix in ([] if electron else _browser_prefixes(browser_exe)):
         app_id = f"{prefix}-{APP_HOST}__-Default"
         alias = base + "NoDisplay=true\n" + f"StartupWMClass={app_id}\n"
         changed |= _write_if_changed(os.path.join(apps, f"{app_id}.desktop"), alias.encode())

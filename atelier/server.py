@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
@@ -49,6 +50,79 @@ class App:
         self.quit_event = threading.Event()
         from .breadboard_import import BreadboardImporter
         self.importer = BreadboardImporter(self)
+        from .link import Link
+        self.link = Link(self)
+        scanner.on_new = self.link.on_new_images
+
+    # ------------------------------------------------------------ Atelier Link (companion apps)
+    def link_info(self):
+        return {
+            "app": APP_NAME, "version": VERSION, "link": 1,
+            "statuses": [dict(code=s[0], key=s[1], label=s[2], color=s[4]) for s in STATUSES],
+            "projects": self.db.projects(),
+            "folders": [f["path"] for f in self.db.folders()],
+            "main_project": self.main_project,
+        }
+
+    def link_images(self, q):
+        """Images by project / status / favourite / search, newest first, paged."""
+        from .link import status_code
+        sub = {k: q[k] for k in ("q", "fav", "dir") if q.get(k)}
+        clauses, args = self.where(sub)
+        pj = (q.get("project") or "").strip()
+        if pj == "none":
+            clauses.append("NOT EXISTS (SELECT 1 FROM image_projects ip WHERE ip.image_id = i.id)")
+        elif pj:
+            row = self.db.conn().execute("SELECT id FROM projects WHERE uuid=? OR id=?",
+                                         (pj, int(pj) if pj.isdigit() else -1)).fetchone()
+            clauses.append("EXISTS (SELECT 1 FROM image_projects ip WHERE ip.image_id = i.id "
+                           "AND ip.project_id = ?)")
+            args.append(row[0] if row else -1)
+        codes = [status_code(x) for x in (q.get("status") or "").split(",") if x.strip()]
+        codes = [c for c in codes if c is not None]
+        if codes:
+            clauses.append(f"i.status IN ({','.join('?' * len(codes))})")
+            args += codes
+        order = SORTS.get(q.get("sort", "new"), SORTS["new"])
+        limit = max(1, min(int(q.get("limit") or 200), 2000))
+        offset = max(0, int(q.get("offset") or 0))
+        c = self.db.conn()
+        where = " AND ".join(clauses)
+        total = c.execute(f"SELECT COUNT(*) FROM images i WHERE {where}", args).fetchone()[0]
+        rows = c.execute(f"SELECT i.id, i.name, i.path, i.width, i.height, i.status, i.fav, i.mtime "
+                         f"FROM images i WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
+                         [*args, limit, offset]).fetchall()
+        pmap = self.db.image_projects([r[0] for r in rows])
+        from .link import STATUS_KEY
+        return {"total": total, "offset": offset, "images": [
+            dict(id=r[0], name=r[1], path=r[2], width=r[3], height=r[4], status=STATUS_KEY.get(r[5], "none"),
+                 fav=bool(r[6]), mtime=r[7], projects=pmap.get(r[0], [])) for r in rows]}
+
+    def link_tag(self, b):
+        """Tag files by path. Files not indexed yet get their tags once the scanner finds them."""
+        tags = {k: b.get(k) for k in ("status", "fav", "projects") if b.get(k) is not None}
+        paths = [os.path.abspath(p) for p in (b.get("paths") or ([b["path"]] if b.get("path") else []))]
+        if not paths:
+            raise ValueError("No paths given")
+        c = self.db.conn()
+        roots = self.scanner._roots()
+        applied, pending, outside = [], [], []
+        for path in paths:
+            row = c.execute("SELECT id FROM images WHERE path=? AND missing=0", (path,)).fetchone()
+            if row:
+                applied.append(row[0])
+            elif self.scanner._root_for(path, roots) is None:
+                outside.append(path)
+            else:
+                self.link.remember(path, tags)
+                pending.append(path)
+        pids = self.link.apply(applied, tags, create=b.get("create", True)) if applied else []
+        if pending:
+            if tags.get("projects") and b.get("create", True):
+                self.link.resolve_projects(tags["projects"], True)   # create them now, so lists show them
+            self.scanner.request_paths(pending)
+        return {"ok": True, "applied": len(applied), "pending": len(pending), "outside": outside,
+                "projects": pids}
 
     # ------------------------------------------------------------ queries
     def where(self, q):
@@ -264,7 +338,7 @@ class App:
         self.scanner.generation += 1
         return len(done)
 
-    def project_create(self, name, color=None):
+    def project_create(self, name, color=None, project_uuid=None):
         name = (name or "").strip()
         if not name:
             raise ValueError("Project name is empty")
@@ -276,8 +350,10 @@ class App:
             if not color:
                 n = c.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
                 color = PROJECT_COLORS[n % len(PROJECT_COLORS)]
-            cur = c.execute("INSERT INTO projects(name, color, created, archived) VALUES(?,?,?,0)",
-                            (name, color, time.time()))
+            if project_uuid and c.execute("SELECT 1 FROM projects WHERE uuid=?", (project_uuid,)).fetchone():
+                project_uuid = None         # never two projects with one uuid
+            cur = c.execute("INSERT INTO projects(name, color, created, archived, uuid) VALUES(?,?,?,0,?)",
+                            (name, color, time.time(), project_uuid or str(uuid.uuid4())))
             c.commit()
             return cur.lastrowid
 
@@ -563,6 +639,8 @@ def make_handler(app: App):
                 u = urlparse(self.path)
                 q = {k: v[-1] for k, v in parse_qs(u.query).items()}
                 p = u.path
+                if p.startswith("/api/link/"):
+                    return self.link_get(p[10:], q)
                 if p == "/" or p == "/index.html":
                     return self.send_file(os.path.join(STATIC, "index.html"),
                                           "text/html; charset=utf-8", "no-cache")
@@ -634,6 +712,8 @@ def make_handler(app: App):
                 if "application/json" not in (self.headers.get("Content-Type") or ""):
                     return self.send_error_json(415, "json required")
                 b = self.body()
+                if p.startswith("/api/link/"):
+                    return self.link_post(p[10:], b)
                 if p == "/api/tag":
                     st = b.get("status")
                     n = app.db.apply_tags(b.get("ids") or [], fav=b.get("fav"),
@@ -740,6 +820,44 @@ def make_handler(app: App):
                 except Exception:
                     pass
                 self._safe_err(500, str(e))
+
+        # ------------------------------------------------------- Atelier Link
+        def link_get(self, p, q):
+            if not app.link.authorized(self.headers):
+                return self.send_error_json(401, "missing or wrong X-Atelier-Token (see link.json)")
+            if p == "info":
+                return self.send_json(app.link_info())
+            if p == "images":
+                return self.send_json(app.link_images(q))
+            if p.startswith("image/"):
+                d = app.image_detail(int(p[6:]))
+                return self.send_json(d) if d else self.send_error_json(404, "not found")
+            if p.startswith("thumb/") or p.startswith("file/"):
+                kind, iid = p.split("/", 1)
+                row = app.db.conn().execute("SELECT path FROM images WHERE id=?", (int(iid),)).fetchone()
+                if not row:
+                    return self.send_error_json(404, "not found")
+                if kind == "file":
+                    return self.send_file(row[0], None, "no-cache")
+                tp = app.thumbs.get(int(iid), row[0])
+                return self.send_file(tp, "image/webp", "max-age=86400") if tp else self.send_error_json(404, "thumbnail failed")
+            return self.send_error_json(404, "not found")
+
+        def link_post(self, p, b):
+            if not app.link.authorized(self.headers):
+                return self.send_error_json(401, "missing or wrong X-Atelier-Token (see link.json)")
+            if p == "tag":
+                return self.send_json(app.link_tag(b))
+            if p == "projects/create":
+                pid = app.project_create(b.get("name"), b.get("color"), b.get("uuid"))
+                app.tag_gen += 1
+                return self.send_json({"ok": True, "id": pid, "projects": app.db.projects()})
+            if p == "folders/add":
+                fid = app.scanner.add_folder(b.get("path", ""))
+                if app.watcher:
+                    app.watcher.sync()
+                return self.send_json({"ok": True, "id": fid})
+            return self.send_error_json(404, "not found")
 
         def _safe_err(self, code, msg):
             try:

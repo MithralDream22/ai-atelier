@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.4.0
+
+- **Desktop app with its own window** (Electron) for Linux and, new, **Windows**. Python is bundled, so
+  nothing else needs to be installed. The task bar shows AI Atelier's icon instead of the browser's.
+  Windows gets an installer and a portable `.exe`.
+- **Fixed:** after the computer slept, the server could stop itself and the window only showed
+  "unable to fetch" errors until a restart. The idle check now uses a clock that pauses during sleep and
+  treats every jump as a wake-up. The desktop app also starts the server again whenever it isn't
+  answering.
+- **Atelier Link** ([docs/LINK.md](docs/LINK.md)) for companion apps:
+  - NAI Dreamweaver Studio sets a status, favorite and projects when you download an image.
+  - Comix Assembly looks up images by project and status for its panels.
+  - Tags can also travel inside a PNG and are applied when the file is first indexed.
+- Projects have a stable id (uuid) for the companion apps, so renaming a project doesn't break the link.
+
 ## 1.3.1
 
 - Show in folder on KDE reuses your open Dolphin window (a new tab, or the tab that already shows the

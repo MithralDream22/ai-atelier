@@ -80,6 +80,7 @@ class Scanner:
         self.auto_project = None
         self.auto_log = {"seq": 0, "project": None, "n": 0, "total": 0, "time": None}
         self.initial = set()            # folder ids whose first scan is pending
+        self.on_new = None              # callback([(id, path, raw_texts)]) after new rows are committed (Atelier Link)
         self._q: queue.Queue = queue.Queue()
         self._pending = set()
         self._paths: set[str] = set()
@@ -178,6 +179,7 @@ class Scanner:
                 batch = work[b:b + BATCH]
                 results = list(pool.map(lambda w: _parse(w[0], w[2]), batch))
                 fresh = []
+                added = []
                 with db.write_lock:
                     for (path, mtime, size, fid, iid), res in zip(batch, results):
                         rec = res["record"]
@@ -211,6 +213,7 @@ class Scanner:
                                 f"VALUES({','.join('?' * len(cols))})", list(cols.values()))
                             iid = cur.lastrowid
                             counts["added"] += 1
+                            added.append((iid, path, res["raw"]))
                             if fid not in self.initial:
                                 fresh.append(iid)
                         else:
@@ -228,6 +231,8 @@ class Scanner:
                                   "VALUES(?,?,?,?,?)", (iid, *_search_row(path, rec)))
                     c.commit()
                 self._auto_assign(fresh)
+                if added and self.on_new:
+                    self.on_new(added)
                 if progress:
                     progress(b + len(batch))
                 self.generation += 1

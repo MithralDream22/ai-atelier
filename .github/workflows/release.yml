@@ -1,31 +1,55 @@
 name: Release
 
-# Push a tag like v1.2.1 to build the AppImage and attach it to a GitHub release.
+# Push a tag like v1.4.0 (or create a release in the GitHub web interface) to build the desktop
+# app for Linux (AppImage) and Windows (installer + portable .exe) and attach them to the release.
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  appimage:
-    runs-on: ubuntu-22.04
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: --linux AppImage
+            files: dist/*.AppImage
+          - os: windows-latest
+            target: --win nsis portable
+            files: dist/*.exe
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - name: Build AppImage
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Bundle Python and the dependencies
+        run: bash packaging/bundle_python.sh
+      - name: Install Electron
+        run: npm ci
+      - name: Build the desktop app
         env:
-          APPIMAGE_EXTRACT_AND_RUN: "1"   # GitHub runners have no FUSE
-        run: bash packaging/build_appimage.sh
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder ${{ matrix.target }} --publish never
       - uses: actions/upload-artifact@v4
         with:
-          name: AI_Atelier-x86_64.AppImage
-          path: dist/AI_Atelier-x86_64.AppImage
+          name: ai-atelier-${{ matrix.os }}
+          path: ${{ matrix.files }}
       - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/AI_Atelier-x86_64.AppImage
-          generate_release_notes: true
+          files: ${{ matrix.files }}
+          tag_name: ${{ github.event.release.tag_name || github.ref_name }}

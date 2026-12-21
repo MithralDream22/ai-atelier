@@ -1736,8 +1736,12 @@ async function poll() {
       }
     }
     updateStatusbar();
+    S.failedPolls = 0;
   } catch {
     $('#sbScan').textContent = 'AI Atelier is not responding — is it still running?';
+    // desktop app: after a few failed polls (e.g. after sleep) the app starts the server again
+    S.failedPolls = (S.failedPolls || 0) + 1;
+    if (window.atelierDesktop && S.failedPolls === 3) window.atelierDesktop.serverLost();
   } finally { polling = false; }
 }
 
@@ -1821,6 +1825,7 @@ window.addEventListener('beforeunload', () => flushNote(true));
 $('#quitApp').onclick = async () => {
   if (!confirm('Quit AI Atelier? The background server stops; your library and notes are saved.')) return;
   await flushNote();
+  if (window.atelierDesktop) { window.atelierDesktop.quit(); return; }
   try { await api.post('/api/quit', {}); } catch { }
   clearInterval(pollTimer);
   document.body.insertAdjacentHTML('beforeend', '<div id="stopped"><h2>AI Atelier has stopped</h2><div>You can close this window.</div></div>');

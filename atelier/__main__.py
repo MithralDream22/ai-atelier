@@ -119,6 +119,8 @@ def main():
     ap.add_argument("--no-browser", action="store_true", help="same as --browser none")
     ap.add_argument("--exit-when-idle", action="store_true",
                     help="stop the server shortly after the last window is closed")
+    ap.add_argument("--shell", choices=["", "electron"], default="",
+                    help=argparse.SUPPRESS)   # started by the desktop app: quit when stdin closes
     ap.add_argument("--add", action="append", default=[], help="add a folder to the library")
     ap.add_argument("--gimp", default=os.environ.get("ATELIER_GIMP", ""),
                     help='command that starts GIMP (default: found automatically), e.g. "flatpak run org.gimp.GIMP"')
@@ -172,6 +174,21 @@ def main():
         sys.exit(1)
     url = f"http://{'127.0.0.1' if a.host in ('0.0.0.0', '::') else a.host}:{app.port}/"
     print(f"\n  {APP_NAME}  {url}\n  data: {a.data_dir}\n  Press Ctrl+C to stop.\n", flush=True)
+    try:
+        app.link.publish(url)           # companion apps find AI Atelier through link.json
+    except OSError as e:
+        print("  ! could not write link.json:", e)
+    if a.shell:
+        print(f"ATELIER_READY {url}", flush=True)
+
+        def stdin_watch():               # the desktop app holds our stdin open; EOF = it went away
+            try:
+                while sys.stdin.buffer.read(4096):
+                    pass
+            except Exception:
+                pass
+            app.quit_event.set()
+        threading.Thread(target=stdin_watch, daemon=True).start()
 
     watcher.sync()
     if watcher.available and not watcher.active:
@@ -193,34 +210,53 @@ def main():
         httpd.shutdown()
     threading.Thread(target=quitter, daemon=True).start()
 
-    if a.exit_when_idle:
-        started = time.time()
+    if a.exit_when_idle and not a.shell:
+        # A monotonic clock, and every jump between two checks is treated as sleep: after the
+        # computer wakes up, the window gets a fresh grace period instead of finding the server gone.
+        started = time.monotonic()
 
         def idle_watch():
+            seen_at = None               # monotonic time we last noticed a poll
+            seen_val = app.last_seen
+            last = time.monotonic()
+            nonlocal started
             while not app.quit_event.is_set():
                 time.sleep(2)
-                now = time.time()
-                seen = app.last_seen
-                if not seen and now - started > 120:      # no window ever connected
-                    app.quit_event.set()
-                elif seen and app.bye_at > seen and now - app.bye_at > 8:
-                    app.quit_event.set()                  # window closed, not reopened
-                elif seen and now - seen > 180:            # background tabs poll at least 1/min
+                now = time.monotonic()
+                if now - last > 10:      # we were suspended (or starved): restart all timers
+                    last = now
+                    if seen_at is not None or app.last_seen:
+                        seen_at = now
+                    else:
+                        started = now
+                    continue
+                last = now
+                if app.last_seen != seen_val:
+                    seen_val = app.last_seen
+                    seen_at = now
+                if seen_at is None:
+                    if now - started > 120:                       # no window ever connected
+                        app.quit_event.set()
+                elif app.bye_at > seen_val and time.time() - app.bye_at > 8 and now - seen_at > 8:
+                    app.quit_event.set()                          # window closed, not reopened
+                elif now - seen_at > 180:                         # background tabs poll at least 1/min
                     app.quit_event.set()
         threading.Thread(target=idle_watch, daemon=True).start()
 
     if sys.platform.startswith("linux") and not a.no_desktop_entry:
         try:
             from .desktop import install
-            install(_find_chromium() if mode == "app" else None)
+            install(None if a.shell else (_find_chromium() if mode == "app" else None), electron=bool(a.shell))
         except Exception as e:
             print("  ! could not install the desktop entry:", e)
-    threading.Timer(0.5, lambda: open_ui(url, mode, app.port, a.data_dir)).start()
+    if not a.shell:
+        threading.Timer(0.5, lambda: open_ui(url, mode, app.port, a.data_dir)).start()
     try:
         httpd.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
         pass
     finally:
+        app.link.unpublish()
         thumbs.shutdown()
         httpd.server_close()
         print(f"{APP_NAME} stopped.")

@@ -26,6 +26,37 @@ projects, and keep notes for each project.
 
 Everything runs on your own computer. Your images are never uploaded or modified.
 
+## Mission
+
+AI Atelier is free and open-source software, built on the work of others. This is how we see that.
+
+### Not theft
+
+Everything changed or written here goes back to the public under FOSS licenses, the same way it reached us. AI Atelier is published under the most permissive license its components allow.
+
+### Not plagiarism
+
+Credit belongs to the people whose work this stands on. Every project AI Atelier builds on is listed below with its authors, its license and, where one exists, a way to support it. We take no glory for ourselves.
+
+### Why bother
+
+FOSS has had an ergonomics problem for decades: the code underneath is solid, but the interfaces on top often don't respect the user's time or intelligence. Gardiner Bryant puts it well in [Hammers Without Handles](https://gardinerbryant.com/hammers-without-handles-linux-ux-sucks/). Free software can compete with the best proprietary apps once its interfaces are designed with purpose, instead of resembling the controls of a German WW1 nuclear submarine. AI Atelier is that attempt for keeping a large library of AI images in order.
+
+### Credits
+
+| Project | Author(s) | License | Support / donate |
+|---|---|---|---|
+| [Breadboard](https://github.com/cocktailpeanut/breadboard) — the idea, and the favorites import | cocktailpeanut | MIT | [GitHub](https://github.com/cocktailpeanut) |
+| [Python](https://www.python.org) — bundled with the desktop app | Python Software Foundation | PSF License | [Donate](https://www.python.org/psf/donations/) |
+| [Pillow](https://python-pillow.org) — thumbnails and image reading | Jeffrey A. Clark and contributors | MIT-CMU | [Tidelift / Open Collective](https://opencollective.com/pillow) |
+| [watchdog](https://github.com/gorakhargosh/watchdog) — live folder watching | Yesudeep Mangalapilly, Mickaël Schoentgen and contributors | Apache-2.0 | [GitHub Sponsors](https://github.com/sponsors/BoboTiG) |
+| [Send2Trash](https://github.com/arsenetar/send2trash) — moving files to the trash | Andrew Senetar, Virgil Dupras and contributors | BSD-3-Clause | — |
+| [CodeMirror 6](https://codemirror.net) and Lezer — the notes editor | Marijn Haverbeke and contributors | MIT | [Support CodeMirror](https://codemirror.net/#support) |
+| [Electron](https://www.electronjs.org) and [electron-builder](https://www.electron.build) — the desktop app window and installers | OpenJS Foundation and contributors; electron-builder contributors | MIT | [OpenJS Foundation](https://openjsf.org) |
+| [python-build-standalone](https://github.com/astral-sh/python-build-standalone) and [uv](https://docs.astral.sh/uv/) — the relocatable Python inside the app | Gregory Szorc, Astral and contributors | MPL-2.0 / MIT, Apache-2.0 | [GitHub](https://github.com/astral-sh) |
+
+AI Atelier's own source code is MIT.
+
 ## Features
 
 - **Fast with huge folders.** Tested with 40,000 images: the first index took about 20 seconds, and
@@ -47,16 +78,20 @@ Everything runs on your own computer. Your images are never uploaded or modified
   Notes can hold checklists, prompt blocks and images from your library.
 - **Moving or renaming files is fine.** Favorites, statuses and projects follow the file.
 - **Imports your Breadboard favorites.**
+- **Works with its companion apps** ([Atelier Link](docs/LINK.md)):
+  - **NAI Dreamweaver Studio** asks for a status and projects when you download an image, and the image
+    arrives in AI Atelier already sorted.
+  - **Comix Assembly** looks up images by project and status and puts them straight into comic panels.
 
 ## Installation
 
-### Linux: AppImage (recommended)
+### Linux: AppImage
 
-1. Download `AI_Atelier-x86_64.AppImage` from the [latest release](../../releases/latest).
+1. Download `AI-Atelier-<version>-x86_64.AppImage` from the [latest release](../../releases/latest).
 2. Make it executable and start it:
    ```sh
-   chmod +x AI_Atelier-x86_64.AppImage
-   ./AI_Atelier-x86_64.AppImage
+   chmod +x AI-Atelier-*-x86_64.AppImage
+   ./AI-Atelier-*-x86_64.AppImage
    ```
    You can also tick "Allow executing file as program" in your file manager's properties and double-click it.
 
@@ -64,35 +99,40 @@ Python is bundled; nothing else needs to be installed.
 
 ### Windows
 
-1. Install **Python 3.9 or newer** from [python.org](https://www.python.org/downloads/).
-   During setup, tick **"Add python.exe to PATH"**.
-2. Download this repository (**Code → Download ZIP**) and unpack it.
-3. Double-click **`start.bat`**.
+Download from the [latest release](../../releases/latest) and run one of these:
+- `AI-Atelier-Setup-<version>.exe` installs it with a Start menu entry. No administrator rights are needed.
+- `AI-Atelier-<version>-portable.exe` runs without installing.
 
-The first start sets up a private environment in a `.venv` folder (needs internet once). Later starts are
-instant.
+Python is bundled here too. The installer isn't code-signed, so Windows may show *"Windows protected
+your PC"*. Click **More info → Run anyway**.
 
-### macOS, or Linux from source
+**Faster first index:** Windows Defender scans every file the first time AI Atelier reads it. With a
+very large library, adding AI Atelier's data folder (`%APPDATA%\AI Atelier`) to Defender's exclusions
+makes the first index and the thumbnails noticeably quicker.
+
+### macOS, or from source
 
 You need Python 3.9 or newer. Then run:
 
 ```sh
 git clone <this repository's URL> ai-atelier
 cd ai-atelier
-bash start.sh
+bash start.sh          # Windows: start.bat
 ```
+
+From source, AI Atelier opens in Chrome, Edge, Chromium, Brave or Vivaldi as an app window if one is
+installed, otherwise in your default browser.
 
 ### The app window
 
-AI Atelier runs a small server on your computer and shows its interface in a window.
-- If **Chrome, Edge, Chromium, Brave or Vivaldi** is installed, it opens as a standalone app window.
-  Otherwise it opens in your default browser.
-- It only accepts connections from your own computer: <http://127.0.0.1:8642>.
-- To stop it, use **Quit AI Atelier** at the bottom of the sidebar. The Linux AppImage also stops by itself
-  a few seconds after you close its window.
+The desktop app runs a small library server on your computer and shows it in its own window.
+- The server only accepts connections from your own computer (<http://127.0.0.1:8642>).
+- It starts and stops with the window. If it ever stops unexpectedly, or the computer wakes from sleep
+  and it doesn't answer, the app starts it again by itself.
+- **Quit AI Atelier** at the bottom of the sidebar, or closing the window, stops both.
 
-**Linux desktop integration.** On Linux, AI Atelier adds itself to your application menu with its icon,
-so your task bar shows the AI Atelier icon instead of the browser's.
+**Linux desktop integration.** AI Atelier adds itself to your application menu with its icon, so your
+task bar shows its own icon.
 - On KDE Plasma it also adds a window rule called *"AI Atelier: use its own icon in the task bar"*.
 - To skip this, start with `--no-desktop-entry`. To remove it, run once with `--remove-desktop-entry`.
 
@@ -243,13 +283,13 @@ text.
 
 ## Command-line options
 
-Add these after `start.bat`, `bash start.sh` or the AppImage:
+Add these after the AppImage, the Windows `.exe`, `start.bat` or `bash start.sh`. `--browser` and `--remove-desktop-entry` only apply when running from source.
 
 | Option | Effect |
 |---|---|
 | `--port 8700` | Use another port (default 8642) |
 | `--browser tab` | Open a normal browser tab instead of an app window (`app`, `tab` or `none`) |
-| `--data-dir PATH` | Keep the index, notes and thumbnails somewhere else |
+| `--data-dir PATH` | Keep the index, notes and thumbnails somewhere else. Companion apps look in the default folder; to move it for every app, set the `ATELIER_DATA` environment variable instead |
 | `--thumb-size 512` | Sharper thumbnails (the cache gets bigger) |
 | `--watch 120` | Full rescan interval in seconds; live watching handles everything in between |
 | `--add PATH` | Add a folder to the library on start |
@@ -266,6 +306,10 @@ AI Atelier never changes your image files. Its index, tags, projects, notes and 
 | Windows | `%APPDATA%\AI Atelier` |
 | macOS | `~/Library/Application Support/AI Atelier` |
 | Linux | `~/.local/share/ai-atelier` |
+
+While AI Atelier runs, the same folder holds `link.json`: how its companion apps find it
+([Atelier Link](docs/LINK.md)). The desktop app keeps its window size and a log (`atelier-desktop.log`)
+in `~/.config/AI Atelier` (Windows: `%APPDATA%\AI Atelier` as well).
 
 The thumbnail cache takes about 20–25 KB per image, and the `thumbs384` folder can be deleted at any time.
 To back up your sorting and notes, copy `library.db`.
@@ -298,18 +342,30 @@ python -m pytest                                  # run the tests
 | `atelier/` | Python backend: metadata parsers, SQLite index, scanner, folder watcher, thumbnails, HTTP API |
 | `static/` | The interface: plain HTML, CSS and JavaScript, no build step |
 | `static/vendor/note-editor.js` | The bundled CodeMirror 6 notes editor. Its source is in `packaging/editor/`; rebuild with `npm install && npm run build` there |
-| `packaging/` | AppImage build script, launcher, desktop file and icon |
+| `desktop/` | The desktop app (Electron): starts the bundled Python server and shows the window |
+| `packaging/` | `bundle_python.sh` (the Python inside the desktop app), the older Python-only AppImage build, icons |
+| `docs/LINK.md` | Atelier Link: how companion apps tag images and look them up |
 | `tests/` | pytest suite |
 
-**Building the AppImage:** `packaging/build_appimage.sh` creates `dist/AI_Atelier-x86_64.AppImage`. It needs
-[uv](https://docs.astral.sh/uv/) and an internet connection.
+**Building the desktop app:** you need [uv](https://docs.astral.sh/uv/), Node.js and an internet connection.
 
-**Releases:** pushing a tag like `v1.2.1` makes GitHub Actions build the AppImage and attach it to a release.
-Every push and pull request runs the tests on Linux, Windows and macOS.
+```sh
+bash packaging/bundle_python.sh     # a private Python with the dependencies, in build/runtime/python
+npm ci
+npm run dist                        # Linux AppImage in dist/
+npm run dist:win                    # Windows installer + portable .exe (on Windows)
+```
+
+`npm start` runs the window around your source checkout. It uses `python3` from your PATH, or the
+`ATELIER_PYTHON` environment variable.
+
+**Releases:** publishing a release on GitHub (or pushing a tag like `v1.4.0`) makes GitHub Actions build
+the Linux AppImage and the Windows installer and portable `.exe`, and attach them to the release. Every
+push and pull request runs the tests on Linux, Windows and macOS.
 
 ## License and credits
 
-AI Atelier is released under the [MIT License](LICENSE).
+AI Atelier is released under the [MIT License](LICENSE). Its credits are listed under [Mission](#mission).
 
 - The notes editor bundles [CodeMirror 6](https://codemirror.net/) and Lezer (MIT, © Marijn Haverbeke and
   others); see `static/vendor/note-editor.LICENSE.txt`.
