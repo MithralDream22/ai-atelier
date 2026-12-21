@@ -1,5 +1,6 @@
 """Atelier Link: tags in a PNG chunk, tags by path, the companion-app queries and the token."""
 import json
+import os
 import threading
 import urllib.error
 import urllib.request
@@ -63,8 +64,9 @@ def test_tag_by_path_before_and_after_indexing(lib):
     assert r["applied"] == 1
     assert lib.app.link_images({"fav": "1"})["total"] == 1
     # outside the library
-    r = lib.app.link_tag({"path": "/somewhere/else.png", "status": "candidate"})
-    assert r["outside"] == ["/somewhere/else.png"]
+    elsewhere = os.path.abspath(os.path.join(os.sep, "somewhere", "else.png"))
+    r = lib.app.link_tag({"path": elsewhere, "status": "candidate"})
+    assert r["outside"] == [elsewhere]
 
 
 def test_query_by_project_uuid_and_several_statuses(lib):
