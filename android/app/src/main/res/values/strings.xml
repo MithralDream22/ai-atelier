@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="link_permission">Lets a companion app such as Comix Assembly look up images, projects and notes in your AI Atelier library.</string>
+</resources>

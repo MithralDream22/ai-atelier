@@ -17,3 +17,8 @@ Thumbs.db
 .idea/
 .vscode/
 node_modules/
+
+# Android
+android/.gradle/
+android/local.properties
+android/app/release.jks

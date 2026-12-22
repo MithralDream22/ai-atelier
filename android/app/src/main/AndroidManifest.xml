@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- AI Atelier indexes the image folders you choose, wherever they are: that needs all-files access -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+
+    <!-- Comix Assembly reaches AI Atelier through LinkProvider; only listed companion apps get in -->
+    <permission android:name="io.github.mithraldream22.aiatelier.permission.LINK"
+        android:protectionLevel="normal"
+        android:label="Use your AI Atelier library"
+        android:description="@string/link_permission" />
+
+    <application
+        android:name=".AtelierApp"
+        android:label="AI Atelier"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@style/Theme.Atelier"
+        android:requestLegacyExternalStorage="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:largeHeap="true">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <provider
+            android:name=".LinkProvider"
+            android:authorities="io.github.mithraldream22.aiatelier.link"
+            android:exported="true"
+            android:permission="io.github.mithraldream22.aiatelier.permission.LINK" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="io.github.mithraldream22.aiatelier.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>

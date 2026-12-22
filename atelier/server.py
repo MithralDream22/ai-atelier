@@ -21,7 +21,7 @@ from .db import STATUSES, Database, NoteConflict
 APP_NAME = "AI Atelier"
 APP_HOST = "ai-atelier.localhost"     # used for the app window so it gets its own window class / app id
 from . import __version__ as VERSION  # noqa: E402
-STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
+STATIC = os.environ.get("ATELIER_STATIC") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 SORTS = {
     "new": "i.mtime DESC, i.id DESC",
     "old": "i.mtime ASC, i.id ASC",
@@ -277,7 +277,7 @@ class App:
                          for s in STATUSES],
             "trigram": self.db.trigram,
             "notes_sig": self.db.notes_signature(),
-            "platform": sys.platform,
+            "platform": "android" if IS_ANDROID else sys.platform,
         }
 
     # ------------------------------------------------------------ actions
@@ -287,7 +287,7 @@ class App:
                 drives = [f"{d}:\\" for d in string.ascii_uppercase if os.path.exists(f"{d}:\\")]
                 return {"path": "", "parent": None,
                         "dirs": [{"name": d, "path": d} for d in drives], "images": 0}
-            path = os.path.expanduser("~")
+            path = ANDROID_STORAGE if IS_ANDROID else os.path.expanduser("~")
         path = os.path.abspath(os.path.expanduser(path))
         if not os.path.isdir(path):
             raise ValueError(f"Not a folder: {path}")
@@ -353,10 +353,13 @@ class App:
         return n
 
     def trash(self, ids):
-        try:
-            from send2trash import send2trash
-        except ImportError:
-            raise ValueError("Install the 'send2trash' package to enable moving files to the trash.")
+        if IS_ANDROID:
+            send2trash = android_trash
+        else:
+            try:
+                from send2trash import send2trash
+            except ImportError:
+                raise ValueError("Install the 'send2trash' package to enable moving files to the trash.")
         done = []
         for iid, path in self.paths_for(ids):
             try:
@@ -394,6 +397,22 @@ class App:
                             (name, color, time.time(), project_uuid or str(uuid.uuid4())))
             c.commit()
             return cur.lastrowid
+
+
+IS_ANDROID = bool(os.environ.get("ATELIER_ANDROID")) or hasattr(sys, "getandroidapilevel")
+ANDROID_STORAGE = "/storage/emulated/0"
+ANDROID_TRASH = ANDROID_STORAGE + "/AI Atelier Trash"
+
+
+def android_trash(path):
+    """Android has no trash for files: move them into a visible "AI Atelier Trash" folder."""
+    os.makedirs(ANDROID_TRASH, exist_ok=True)
+    base, ext = os.path.splitext(os.path.basename(path))
+    target, n = os.path.join(ANDROID_TRASH, base + ext), 1
+    while os.path.exists(target):
+        n += 1
+        target = os.path.join(ANDROID_TRASH, f"{base} ({n}){ext}")
+    shutil.move(path, target)
 
 
 class NotFound(Exception):
@@ -699,7 +718,7 @@ def make_handler(app: App):
                     tp = app.thumbs.get(iid, row[0])
                     if not tp:
                         return self.send_error_json(404, "thumbnail failed")
-                    return self.send_file(tp, "image/webp", "max-age=31536000, immutable")
+                    return self.send_file(tp, app.thumbs.mime, "max-age=31536000, immutable")
                 if p.startswith("/file/"):
                     iid = int(p[6:].split("/")[0])
                     row = app.db.conn().execute("SELECT path FROM images WHERE id=?", (iid,)).fetchone()
@@ -893,7 +912,7 @@ def make_handler(app: App):
                 if kind == "file":
                     return self.send_file(row[0], None, "no-cache")
                 tp = app.thumbs.get(int(iid), row[0])
-                return self.send_file(tp, "image/webp", "max-age=86400") if tp else self.send_error_json(404, "thumbnail failed")
+                return self.send_file(tp, app.thumbs.mime, "max-age=86400") if tp else self.send_error_json(404, "thumbnail failed")
             return self.send_error_json(404, "not found")
 
         def link_post(self, p, b):

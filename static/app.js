@@ -6,6 +6,18 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => Number(n || 0).toLocaleString();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Inside the Android app the page runs in a WebView that offers a small native bridge
+const ANDROID = !!window.AndroidAtelier;
+if (ANDROID) {
+  document.documentElement.classList.add('android');
+  // no browser tabs in the app: full-size images open in another app, web links in the browser
+  window.open = u => {
+    const m = /^\/file\/(\d+)/.exec(u || '');
+    if (m) androidFile(+m[1], 'openWith');
+    else if (/^https?:/i.test(u || '')) window.AndroidAtelier.openUrl(u);
+    return null;
+  };
+}
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
 const api = {
@@ -186,10 +198,35 @@ inner.addEventListener('mousedown', e => {
   const t = e.target.closest('.tile');
   if (t) getDetail(S.ids[+t.dataset.i]).catch(() => { });
 });
+let touchSelect = false;      // Android: after a long-press, taps add to / remove from the selection
+inner.addEventListener('contextmenu', e => {
+  if (!ANDROID) return;
+  const t = e.target.closest('.tile');
+  if (!t) return;
+  e.preventDefault();
+  const i = +t.dataset.i, id = S.ids[i];
+  if (!touchSelect) { S.selected.clear(); touchSelect = true; }
+  if (S.selected.has(id)) S.selected.delete(id); else S.selected.add(id);
+  if (!S.selected.size) touchSelect = false;
+  S.focus = i; S.anchor = i;
+  selectionChanged();
+});
 inner.addEventListener('click', e => {
   const t = e.target.closest('.tile');
   if (!t) return;
   const i = +t.dataset.i, id = S.ids[i];
+  if (ANDROID && !e.ctrlKey && !e.shiftKey) {
+    if (touchSelect) {
+      if (S.selected.has(id)) S.selected.delete(id); else S.selected.add(id);
+      if (!S.selected.size) touchSelect = false;
+      S.focus = i; S.anchor = i;
+      selectionChanged();
+    } else {
+      S.selected = new Set([id]); S.focus = i; S.anchor = i;
+      selectionChanged(); openViewer(i);
+    }
+    return;
+  }
   if (e.shiftKey && S.anchor >= 0) {
     const [a, b] = S.anchor < i ? [S.anchor, i] : [i, S.anchor];
     if (!(e.ctrlKey || e.metaKey)) S.selected.clear();
@@ -209,7 +246,7 @@ inner.addEventListener('dblclick', e => {
   if (t) openViewer(+t.dataset.i);
 });
 grid.addEventListener('click', e => {
-  if (e.target === grid || e.target === inner) { S.selected.clear(); selectionChanged(); }
+  if (e.target === grid || e.target === inner) { S.selected.clear(); touchSelect = false; selectionChanged(); }
 });
 inner.addEventListener('dragstart', e => {
   const t = e.target.closest('.tile');
@@ -525,13 +562,19 @@ function renderViewerBar() {
     `<button class="sbtn" data-act="copy-image" title="Copy the image to the clipboard">Copy <span class="k">Ctrl+C</span></button>`;
 }
 
+async function androidFile(id, how) {
+  try { const d = await getDetail(id); window.AndroidAtelier[how](d.path, d.name); }
+  catch (e) { toast(e.message, true); }
+}
 async function openInGimp(id) {
+  if (ANDROID) return androidFile(id, 'openWith');
   try {
     const r = await api.post('/api/gimp', { id });
     toast(r.used === 'gimp' ? 'Opening in GIMP…' : 'GIMP was not found, so the file opened in your default app. Start AI Atelier with --gimp "<command>" to set it.', r.used !== 'gimp');
   } catch (e) { toast(e.message, true); }
 }
 async function copyImage(id) {
+  if (ANDROID) { await androidFile(id, 'copyImage'); return toast('Image copied'); }
   // Browsers only put PNG on the clipboard, so other formats are converted first.
   try {
     const blob = await (await fetch(`/file/${id}`)).blob();
@@ -722,7 +765,8 @@ function detailHTML(d) {
       <button class="btn small" data-act="reveal">Show in folder</button>
       <button class="btn small" data-act="gimp" title="Open in GIMP">GIMP <kbd>G</kbd></button>
       <button class="btn small" data-act="copy-image" title="Copy the image to the clipboard, ready to paste">Copy image <kbd>Ctrl+C</kbd></button>
-      <button class="btn small" data-act="open">Open</button>
+      <button class="btn small" data-act="open">${ANDROID ? 'Open in…' : 'Open'}</button>
+      <button class="btn small android-only" data-act="share">Share</button>
       <button class="btn small" data-act="copy" data-k="${stash(d.path)}" data-label="Path copied">Copy path</button>
     </div></div>`;
   if (!(S.selected.size > 1 && !S.viewer)) {
@@ -796,7 +840,9 @@ async function panelClick(e) {
     case 'select-none': S.selected.clear(); selectionChanged(); break;
     case 'viewer': if (S.focus >= 0) openViewer(S.focus); break;
     case 'reveal': if (focusId != null) api.post('/api/reveal', { id: focusId }).catch(err => toast(err.message, true)); break;
-    case 'open': if (focusId != null) api.post('/api/open', { id: focusId }).catch(err => toast(err.message, true)); break;
+    case 'share': if (focusId != null) androidFile(focusId, 'share'); break;
+    case 'open': if (focusId != null && ANDROID) { androidFile(focusId, 'openWith'); break; }
+      if (focusId != null) api.post('/api/open', { id: focusId }).catch(err => toast(err.message, true)); break;
     case 'gimp': if (focusId != null) openInGimp(focusId); break;
     case 'copy-image': if (focusId != null) copyImage(focusId); break;
     case 'copy': copyText(TEXTS.get(t.dataset.k) ?? '', t.dataset.label || 'Copied'); break;
@@ -1751,6 +1797,33 @@ function pickerInsert(ids) {
   N.ed.insert(ids.map(id => `![](image:${id})`).join(' ') + ' ');
 }
 
+// ------------------------------------------------------------------ Android: back button, drawers
+// The app calls this for the system back gesture; false = nothing left to close, leave the app.
+window.androidBack = () => {
+  if (!$('#modal').classList.contains('hidden')) { closeModal(); return true; }
+  if (!$('#popover').classList.contains('hidden')) { closePopover(); return true; }
+  if (document.body.classList.contains('side-open')) { document.body.classList.remove('side-open'); return true; }
+  if (S.viewer) { closeViewer(); return true; }
+  if (S.selected.size > 1 || touchSelect) { S.selected.clear(); touchSelect = false; selectionChanged(); return true; }
+  if (document.body.classList.contains('panel-open')) { document.body.classList.remove('panel-open'); return true; }
+  if (S.view === 'notes') { setView('images'); return true; }
+  if (prefs.filter.project || prefs.filter.q || prefs.filter.status || prefs.filter.dir || prefs.filter.fav) {
+    prefs.filter = { q: '', status: '', project: '', dir: '', fav: false }; savePrefs();
+    $('#q').value = ''; S.view = 'images'; $('#notes').classList.add('hidden'); document.body.classList.remove('notes-mode');
+    loadLibrary(); loadImages(); return true;
+  }
+  return false;
+};
+window.androidResume = () => { if (typeof poll === 'function') poll(); };
+$('#menuBtn').onclick = () => document.body.classList.toggle('side-open');
+$('#sidebar').addEventListener('click', e => {
+  // on narrow screens the sidebar is a drawer: close it once a filter was picked
+  if (e.target.closest('.side-item, [data-st], [data-pid], [data-dir], #favToggle')) document.body.classList.remove('side-open');
+});
+document.addEventListener('click', e => {
+  if (document.body.classList.contains('side-open') && !e.target.closest('#sidebar, #menuBtn')) document.body.classList.remove('side-open');
+}, true);
+
 // ------------------------------------------------------------------ top bar controls
 const sortSel = $('#sort');
 sortSel.value = prefs.sort;
@@ -1915,6 +1988,7 @@ document.addEventListener('keydown', e => {
 
 // ------------------------------------------------------------------ boot
 $('#autoAdvance').checked = prefs.auto;
+if (ANDROID && innerWidth < 1000) prefs.panel = false;   // on a phone the info panel covers the grid: start closed
 document.body.classList.toggle('no-panel', !prefs.panel);
 renderPanel();
 renderMainPill();

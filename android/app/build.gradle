@@ -1,0 +1,86 @@
+plugins {
+    id 'com.android.application'
+    id 'com.chaquo.python'
+}
+
+// The version comes from atelier/__init__.py, so desktop and Android always match
+def pyVersion = (file("../../atelier/__init__.py").text =~ /__version__\s*=\s*"([^"]+)"/)[0][1]
+def vParts = pyVersion.tokenize('.').collect { it.replaceAll(/\D.*/, '') as int }
+
+android {
+    namespace = "io.github.mithraldream22.aiatelier"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId "io.github.mithraldream22.aiatelier"
+        minSdk 26
+        targetSdk 35
+        versionCode vParts[0] * 10000 + vParts[1] * 100 + vParts[2]
+        versionName pyVersion
+        ndk { abiFilters "arm64-v8a", "x86_64" }
+    }
+
+    signingConfigs {
+        // Your own key, if the repository has the ANDROID_KEYSTORE_* secrets (see README)
+        release {
+            def ks = file(System.getenv("ANDROID_KEYSTORE_FILE") ?: "release.jks")
+            if (ks.exists() && System.getenv("ANDROID_KEYSTORE_PASSWORD")) {
+                storeFile ks
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+        // Otherwise a fixed, public debug key: every build can update the last one, so your library
+        // survives updates. It is not secret and proves nothing about who built the APK.
+        fixedDebug {
+            storeFile file("ci-debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.fixedDebug }
+        release {
+            signingConfig signingConfigs.release.storeFile != null ? signingConfigs.release : signingConfigs.fixedDebug
+            minifyEnabled false
+        }
+    }
+    sourceSets {
+        main { assets.srcDirs += ["$buildDir/generated/atelierAssets"] }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// The web interface (static/) goes into the APK's assets; the app copies it out on first start
+tasks.register('copyStatic', Copy) {
+    from("../../static")
+    into("$buildDir/generated/atelierAssets/static")
+}
+// The Python package, without tests or caches
+tasks.register('copyPython', Copy) {
+    from("../../atelier") { exclude "**/__pycache__/**" }
+    into("$buildDir/generated/atelierPython/atelier")
+}
+preBuild.dependsOn copyStatic, copyPython
+
+chaquopy {
+    defaultConfig {
+        version "3.12"
+        pip {
+            install "pillow"
+        }
+    }
+    sourceSets {
+        main { srcDir "$buildDir/generated/atelierPython" }
+    }
+}
+
+dependencies {
+    implementation "androidx.core:core:1.15.0"
+    implementation "androidx.webkit:webkit:1.12.1"
+}

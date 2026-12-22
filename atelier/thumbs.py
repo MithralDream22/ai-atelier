@@ -8,8 +8,16 @@ import threading
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 
+def webp_supported() -> bool:
+    try:
+        from PIL import features
+        return bool(features.check("webp"))
+    except Exception:
+        return False
+
+
 def make_thumb(src: str, dst: str, size: int) -> bool:
-    """Runs inside a worker process."""
+    """Runs inside a worker process. Writes WebP, or JPEG where Pillow has no WebP (Android)."""
     from PIL import Image
 
     Image.MAX_IMAGE_PIXELS = None
@@ -26,22 +34,33 @@ def make_thumb(src: str, dst: str, size: int) -> bool:
             im = im.convert("RGBA" if has_a else "RGB")
         if im.mode == "RGBA" and im.getchannel("A").getextrema()[0] == 255:
             im = im.convert("RGB")
-        im.save(tmp, "WEBP", quality=80, method=1)
+        if dst.endswith(".jpg"):
+            if im.mode == "RGBA":            # JPEG has no alpha: flatten onto the app's dark background
+                bg = Image.new("RGB", im.size, (22, 23, 26))
+                bg.paste(im, mask=im.getchannel("A"))
+                im = bg
+            im.save(tmp, "JPEG", quality=85)
+        else:
+            im.save(tmp, "WEBP", quality=80, method=1)
     os.replace(tmp, dst)
     return True
 
 
 class ThumbService:
-    def __init__(self, cache_dir: str, size: int = 384, workers: int | None = None):
+    def __init__(self, cache_dir: str, size: int = 384, workers: int | None = None, threads_only: bool = False):
         self.dir = cache_dir
         self.size = size
         self.workers = workers or max(1, (os.cpu_count() or 2) - 1)
+        self.ext, self.mime = (".webp", "image/webp") if webp_supported() else (".jpg", "image/jpeg")
         os.makedirs(cache_dir, exist_ok=True)
-        try:
-            self.pool = ProcessPoolExecutor(self.workers, mp_context=multiprocessing.get_context("spawn"))
-            self.pool.submit(int, 0).result(timeout=60)   # make sure workers start
-        except Exception:
+        if threads_only:                      # Android: no worker processes
             self.pool = ThreadPoolExecutor(self.workers)
+        else:
+            try:
+                self.pool = ProcessPoolExecutor(self.workers, mp_context=multiprocessing.get_context("spawn"))
+                self.pool.submit(int, 0).result(timeout=60)   # make sure workers start
+            except Exception:
+                self.pool = ThreadPoolExecutor(self.workers)
         self.lock = threading.Lock()
         self.inflight = {}
         self.failed = set()
@@ -51,7 +70,7 @@ class ThumbService:
         self._stop = False
 
     def path_for(self, iid: int) -> str:
-        return os.path.join(self.dir, f"{iid % 256:02x}", f"{iid}.webp")
+        return os.path.join(self.dir, f"{iid % 256:02x}", f"{iid}{self.ext}")
 
     def invalidate(self, iid: int):
         self.failed.discard(iid)

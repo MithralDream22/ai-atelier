@@ -365,3 +365,29 @@ body.notes-mode { --panel: 0px; } body.notes-mode #panel { display: none; }
 .pk-t b { position: absolute; top: 6px; right: 6px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; background: var(--accent, #7c6cf5); color: #fff; font-size: 12px; display: none; align-items: center; justify-content: center; }
 .pk-t.on b { display: flex; }
 .n-imgchip, .cm-lp-imgchip { display: inline-block; padding: 1px 8px; margin: 2px 4px 2px 0; border-radius: 6px; background: var(--surface); border: 1px dashed var(--line); color: var(--muted, #aaa); font-size: 0.92em; cursor: default; }
+
+/* narrow windows and phones: the sidebar becomes a drawer, the info panel an overlay */
+#menuBtn, .android-only { display: none; }
+html.android .android-only { display: inline-flex; }
+html.android [data-act="gimp"], html.android [data-act="reveal"], html.android #quitApp,
+html.android #importBB, html.android [data-label="Path copied"] { display: none !important; }
+html.android .sbtn .k, html.android .p-actions kbd { display: none; }
+@media (max-width: 1000px) {
+  #menuBtn { display: inline-flex; font-size: 16px; padding: 4px 10px; }
+  body { --side: 0px; }
+  #sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: min(290px, 84vw); z-index: 60; transform: translateX(-102%);
+    transition: transform .18s ease; box-shadow: 0 0 40px rgba(0,0,0,.6); }
+  body.side-open #sidebar { transform: none; }
+  body:not(.no-panel) { --panel: 0px; }
+  body:not(.no-panel) #panel { position: fixed; right: 0; top: var(--top); bottom: var(--foot); width: min(360px, 88vw); z-index: 55;
+    box-shadow: 0 0 40px rgba(0,0,0,.6); }
+  #sort { max-width: 120px; }
+  #q::placeholder { color: transparent; }
+  #topbar { gap: 6px; padding: 0 8px; }
+  #statusbar .hint, #sbThumbs { display: none; }
+}
+@media (pointer: coarse) {
+  .side-item { min-height: 36px; }
+  .btn, .sbtn, .tb { min-height: 34px; }
+  .v-nav { width: 56px; }
+}
