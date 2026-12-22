@@ -67,6 +67,12 @@ tasks.register('copyPython', Copy) {
     into("$buildDir/generated/atelierPython/atelier")
 }
 preBuild.dependsOn copyStatic, copyPython
+tasks.configureEach { t ->
+    if (t.name != 'copyPython' && t.name != 'copyStatic') {
+        if (t.name.contains('Python')) t.dependsOn copyPython
+        if (t.name.contains('Assets')) t.dependsOn copyStatic
+    }
+}
 
 chaquopy {
     defaultConfig {
