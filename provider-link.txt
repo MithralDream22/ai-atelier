@@ -1,0 +1,1 @@
+Result: Bundle[{json={"app": "AI Atelier", "version": "1.6.0", "link": 1, "port": 8642, "url": "http://127.0.0.1:8642/", "token": "jgeUVolkPzzUzBso-PAm2NI9Oeuek_5B"}}]
