@@ -9,7 +9,8 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
-    <!-- Comix Assembly reaches AI Atelier through LinkProvider; only listed companion apps get in -->
+    <!-- Comix Assembly reaches AI Atelier through LinkProvider, which only lets listed companion apps in
+         (checked in code by the caller's package; companion apps may also declare this permission) -->
     <permission android:name="io.github.mithraldream22.aiatelier.permission.LINK"
         android:protectionLevel="normal"
         android:label="Use your AI Atelier library"
@@ -39,8 +40,7 @@
         <provider
             android:name=".LinkProvider"
             android:authorities="io.github.mithraldream22.aiatelier.link"
-            android:exported="true"
-            android:permission="io.github.mithraldream22.aiatelier.permission.LINK" />
+            android:exported="true" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

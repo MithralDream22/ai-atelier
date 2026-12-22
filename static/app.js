@@ -1988,7 +1988,8 @@ document.addEventListener('keydown', e => {
 
 // ------------------------------------------------------------------ boot
 $('#autoAdvance').checked = prefs.auto;
-if (ANDROID && innerWidth < 1000) prefs.panel = false;   // on a phone the info panel covers the grid: start closed
+if (ANDROID && innerWidth < 1000) prefs.panel = false;
+if (ANDROID && !prefs.tileSet) { prefs.tile = Math.max(110, Math.min(190, Math.floor((innerWidth - 24) / 3))); prefs.tileSet = 1; savePrefs(); }   // on a phone the info panel covers the grid: start closed
 document.body.classList.toggle('no-panel', !prefs.panel);
 renderPanel();
 renderMainPill();
