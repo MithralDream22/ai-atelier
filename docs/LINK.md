@@ -88,9 +88,20 @@ Images in notes use Markdown image syntax: `![alt](image:<id>)` for library imag
 `thumb/<id>` or `file/<id>`), `![alt](comix:<asset id>)` for images that only exist in a comic. AI Atelier
 shows images it can't load as their alt text.
 
-### On Android (planned)
+### On Android (1.6.0)
 
-AI Atelier for Android will offer the same queries through a content provider, protected by a signature
-permission, so only apps signed with the same key can use it. Comix Assembly is already prepared for a
-native `AtelierLink` plugin with `request({method, route, body})` and `bytes({route})`, which mirror the
-requests above.
+AI Atelier for Android runs the same server inside the app, and companion apps reach it through a
+content provider, `content://io.github.mithraldream22.aiatelier.link`. Going through the provider
+starts AI Atelier if Android stopped it, and keeps it awake for the call. Only listed apps get in
+(checked by the caller's package): today Comix Assembly (`io.github.mithraldream22.comixassembly`).
+
+| Call | Answer (a Bundle) |
+|---|---|
+| `call("request", null, {method, route, body})` | `{status: int, body: String}`: the JSON answer of `/api/link/<route>`. `body` is the JSON request body for POST. |
+| `call("link", null, null)` | `{json}`: what `link.json` holds on the desktop (port, token…). |
+| `openInputStream(content://…link/thumb/<id>)` or `…/file/<id>` | The thumbnail (JPEG on Android) or the original file. Use this for image bytes; a Bundle can't hold large files. |
+
+On a failure the Bundle has `status: 503` and `error`, e.g. when AI Atelier hasn't been given access
+to files yet. The companion app needs
+`<queries><package android:name="io.github.mithraldream22.aiatelier" /></queries>` in its manifest
+(Android 11+ hides other apps' providers otherwise).

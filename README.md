@@ -201,6 +201,20 @@ with no main project.
 pickers, but its images, their tags and its notes stay as they are. Archived projects are listed under
 *Archived* at the bottom of the project list.
 
+### Android
+
+AI Atelier for Android runs the same library as the desktop app. Get the APK from the
+[Android build](../../actions/workflows/android.yml) (newest run, **Artifacts**), unzip it and open the
+`.apk` on your phone. On first start, allow access to all files: AI Atelier needs it to read the image
+folders you add. It starts with Pictures, Download and DCIM; add others with **+** under Folders.
+
+- Tap an image to view it; long-press to select several, then tap more to add them.
+- ☰ (top left) opens statuses, projects and folders; **Info** shows the details panel.
+- **Share** and **Open in…** hand an image to other apps; the back gesture closes whatever is open.
+- Deleting moves files to an `AI Atelier Trash` folder in your phone's storage.
+- Updates install over the previous version and keep your library. The library lives inside the app,
+  so uninstalling the app removes your tags, projects and notes (not your images).
+
 ### Notes
 
 ![Project notes in live preview, with a checklist, a quote, embedded images and a prompt block](docs/screenshots/notes.png)

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.0
+
+- **AI Atelier for Android.** The same library, search, sorting, projects and notes, in an Android app
+  (Android 8 or newer). On first start it asks for access to your files and adds Pictures, Download
+  and DCIM. Tap an image to view it, long-press to select several, ☰ opens filters, projects and
+  folders. Share and "Open in…" replace GIMP and Show in folder; deleting moves files to an
+  "AI Atelier Trash" folder. Comix Assembly on the same phone can use the library and the shared notes.
+- Narrow windows get the same drawer layout on the desktop.
+
 ## 1.5.0
 
 - **Image picker for notes:** 🖼 Image… (`Ctrl+Shift+P`) opens your library in a pop-up, starting with

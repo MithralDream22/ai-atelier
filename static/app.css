@@ -391,3 +391,4 @@ html.android .sbtn .k, html.android .p-actions kbd { display: none; }
   .btn, .sbtn, .tb { min-height: 34px; }
   .v-nav { width: 56px; }
 }
+@media (max-width: 600px) { #topbar { overflow-x: auto; scrollbar-width: none; } #topbar .search { min-width: 170px; } }

@@ -1,3 +1,3 @@
 """AI Atelier: a fast, local library for AI-generated images."""
 
-__version__ = "1.5.0"
+__version__ = "1.6.0"
