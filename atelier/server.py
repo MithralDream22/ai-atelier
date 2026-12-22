@@ -62,13 +62,51 @@ class App:
             "projects": self.db.projects(),
             "folders": [f["path"] for f in self.db.folders()],
             "main_project": self.main_project,
+            "notes_sig": self.db.notes_signature(),
         }
+
+    def _link_project_id(self, ref, name=None, create=False):
+        """A project by uuid or id; with create, an unknown one is made (from name, keeping the uuid)."""
+        ref = str(ref or "").strip()
+        row = self.db.conn().execute("SELECT id FROM projects WHERE uuid=? OR id=?",
+                                     (ref, int(ref) if ref.isdigit() else -1)).fetchone() if ref else None
+        if row:
+            return row[0]
+        if create and (name or "").strip():
+            pid = self.project_create(name.strip(), None, ref if ref and not ref.isdigit() else None)
+            self.tag_gen += 1
+            return pid
+        return None
+
+    def link_note(self, nid):
+        n = self.db.note_get(nid)
+        if n:
+            row = self.db.conn().execute("SELECT uuid FROM projects WHERE id=?", (n["project_id"],)).fetchone()
+            n["project_uuid"] = row[0] if row else None
+        return n
+
+    def link_notes(self, q):
+        pid = self._link_project_id(q.get("project"))
+        if pid is None:
+            raise NotFound("project not found")
+        return {"notes": [dict(id=n["id"], title=n["title"], excerpt=n["snippet"], pinned=n["pinned"],
+                               created=n["created"], updated=n["updated"])
+                          for n in self.db.notes_list(pid, q.get("q", ""))]}
+
+    def link_note_create(self, b):
+        pid = self._link_project_id(b.get("project"), b.get("name"), create=True)
+        if pid is None:
+            raise NotFound("project not found")
+        return self.link_note(self.db.note_create(pid, b.get("title") or "", b.get("body") or ""))
 
     def link_images(self, q):
         """Images by project / status / favourite / search, newest first, paged."""
         from .link import status_code
         sub = {k: q[k] for k in ("q", "fav", "dir") if q.get(k)}
         clauses, args = self.where(sub)
+        if q.get("path"):
+            clauses.append("i.path = ?")
+            args.append(os.path.abspath(q["path"]))
         pj = (q.get("project") or "").strip()
         if pj == "none":
             clauses.append("NOT EXISTS (SELECT 1 FROM image_projects ip WHERE ip.image_id = i.id)")
@@ -356,6 +394,10 @@ class App:
                             (name, color, time.time(), project_uuid or str(uuid.uuid4())))
             c.commit()
             return cur.lastrowid
+
+
+class NotFound(Exception):
+    """Answered as 404."""
 
 
 def clean_env():
@@ -690,6 +732,8 @@ def make_handler(app: App):
                 return self.send_error_json(404, "not found")
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
+            except NotFound as e:
+                self._safe_err(404, str(e))
             except ValueError as e:
                 self._safe_err(400, str(e))
             except Exception as e:
@@ -811,6 +855,8 @@ def make_handler(app: App):
                 return self.send_error_json(404, "not found")
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
+            except NotFound as e:
+                self._safe_err(404, str(e))
             except ValueError as e:
                 self._safe_err(400, str(e))
             except Exception as e:
@@ -829,6 +875,13 @@ def make_handler(app: App):
                 return self.send_json(app.link_info())
             if p == "images":
                 return self.send_json(app.link_images(q))
+            if p == "notes":
+                return self.send_json(app.link_notes(q))
+            if p == "notes/signature":
+                return self.send_json({"sig": app.db.notes_signature()})
+            if p.startswith("note/"):
+                n = app.link_note(int(p[5:]))
+                return self.send_json(n) if n else self.send_error_json(404, "note not found (deleted?)")
             if p.startswith("image/"):
                 d = app.image_detail(int(p[6:]))
                 return self.send_json(d) if d else self.send_error_json(404, "not found")
@@ -857,6 +910,21 @@ def make_handler(app: App):
                 if app.watcher:
                     app.watcher.sync()
                 return self.send_json({"ok": True, "id": fid})
+            if p == "notes/create":
+                return self.send_json(app.link_note_create(b))
+            if p in ("notes/update", "notes/delete"):
+                nid = int(b["id"])
+                if not app.db.note_get(nid):
+                    return self.send_error_json(404, "note not found (deleted?)")
+                if p == "notes/delete":
+                    app.db.note_delete(nid)
+                    return self.send_json({"ok": True})
+                try:
+                    updated = app.db.note_update(nid, b.get("title"), b.get("body"), b.get("pinned"),
+                                                 b.get("base_updated"), bool(b.get("force")))
+                except NoteConflict as e:
+                    return self.send_json({"error": "conflict", "note": app.link_note(e.current["id"])}, 409)
+                return self.send_json({"ok": True, "updated": updated})
             return self.send_error_json(404, "not found")
 
         def _safe_err(self, code, msg):

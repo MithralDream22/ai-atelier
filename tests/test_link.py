@@ -110,3 +110,57 @@ def test_link_http_needs_the_token(lib):
         lib.app.link.unpublish()
     finally:
         httpd.shutdown()
+
+
+def test_link_notes_shared_with_companion_apps(lib):
+    """Comix Assembly reads and edits a project's notes through the link, with the same conflict rule."""
+    from atelier.server import serve
+    save_novelai_png(str(lib.folder / "panel.png"), novelai_comment())
+    scan(lib)
+    pid = lib.app.project_create("Comic")
+    uid = [p for p in lib.db.projects() if p["id"] == pid][0]["uuid"]
+    httpd = serve(lib.app, "127.0.0.1", 0)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{lib.app.port}/api/link/"
+    hdr = {"X-Atelier-Token": lib.app.link.token, "Content-Type": "application/json"}
+
+    def call(route, body=None):
+        req = urllib.request.Request(base + route, headers=hdr,
+                                     data=None if body is None else json.dumps(body).encode())
+        try:
+            return 200, json.load(urllib.request.urlopen(req))
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+
+    try:
+        sig0 = call("info")[1]["notes_sig"]
+        code, n = call("notes/create", {"project": uid, "title": "Plot", "body": "Act one"})
+        assert code == 200 and n["project_uuid"] == uid and n["body"] == "Act one"
+        assert call("info")[1]["notes_sig"] != sig0
+        code, lst = call(f"notes?project={uid}")
+        assert [x["title"] for x in lst["notes"]] == ["Plot"] and lst["notes"][0]["excerpt"] == "Act one"
+        assert call(f"notes?project={pid}")[1] == lst                        # by id too
+        assert call("notes?project=nope")[0] == 404
+
+        # AI Atelier saves meanwhile: the companion's stale save is refused with the current note
+        lib.db.note_update(n["id"], body="Edited in Atelier", base_updated=n["updated"])
+        code, r = call("notes/update", {"id": n["id"], "body": "Mine", "base_updated": n["updated"]})
+        assert code == 409 and r["error"] == "conflict" and r["note"]["body"] == "Edited in Atelier"
+        code, r = call("notes/update", {"id": n["id"], "body": "Mine", "base_updated": r["note"]["updated"]})
+        assert code == 200 and call(f"note/{n['id']}")[1]["body"] == "Mine"
+        assert call("notes/update", {"id": n["id"], "body": "Forced", "base_updated": 1, "force": True})[0] == 200
+
+        # an unknown project uuid with a name creates the project, keeping the uuid
+        code, n2 = call("notes/create", {"project": "1b4e28ba-2fa1-11d2-883f-0016d3cca427", "name": "New comic"})
+        assert code == 200 and n2["project_uuid"] == "1b4e28ba-2fa1-11d2-883f-0016d3cca427"
+
+        assert call("notes/delete", {"id": n["id"]})[1] == {"ok": True}
+        assert call(f"note/{n['id']}")[0] == 404
+        assert call("notes/update", {"id": n["id"], "body": "x", "base_updated": 1})[0] == 404
+
+        # look an image up by its path
+        path = str(lib.folder / "panel.png")
+        imgs = call("images?path=" + urllib.request.quote(path))[1]["images"]
+        assert [i["path"] for i in imgs] == [os.path.abspath(path)]
+    finally:
+        httpd.shutdown()

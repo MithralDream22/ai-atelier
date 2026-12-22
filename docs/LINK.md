@@ -43,7 +43,7 @@ While it runs, AI Atelier writes `link.json` into its data folder and removes it
 The `ATELIER_DATA` environment variable overrides the folder, for AI Atelier and for the companion apps.
 
 ```json
-{ "app": "AI Atelier", "version": "1.4.0", "link": 1, "port": 8642,
+{ "app": "AI Atelier", "version": "1.5.0", "link": 1, "port": 8642,
   "url": "http://127.0.0.1:8642/", "token": "…", "pid": 12345 }
 ```
 
@@ -58,14 +58,35 @@ desktop process (Node, Python…), not from a web page.
 
 | Request | Answer |
 |---|---|
-| `GET info` | `{app, version, link, statuses:[{code, key, label, color}], projects:[{id, uuid, name, color, archived, count}], folders:[paths], main_project}` |
-| `GET images?project=&status=&fav=1&q=&sort=new&offset=0&limit=200` | `{total, offset, images:[{id, name, path, width, height, status, fav, mtime, projects:[ids]}]}`. `project`: a uuid, an id or `none`. `status`: keys separated by commas. `q`: AI Atelier's search syntax. `limit` is at most 2000. |
+| `GET info` | `{app, version, link, statuses:[{code, key, label, color}], projects:[{id, uuid, name, color, archived, count}], folders:[paths], main_project, notes_sig}` |
+| `GET images?project=&status=&fav=1&q=&sort=new&offset=0&limit=200` | `{total, offset, images:[{id, name, path, width, height, status, fav, mtime, projects:[ids]}]}`. `project`: a uuid, an id or `none`. `status`: keys separated by commas. `q`: AI Atelier's search syntax. `limit` is at most 2000. `path=<absolute path>` finds the image of one file. |
 | `GET image/<id>` | Everything AI Atelier knows about one image, including the prompt. |
 | `GET thumb/<id>` | The WebP thumbnail. |
 | `GET file/<id>` | The original file. |
 | `POST tag` `{paths:[…] or path, status, fav, projects:[{uuid?, name}], create:true}` | Tags files by path. An indexed file is tagged at once. A file in a library folder that isn't indexed yet is tagged as soon as the scanner finds it. Paths outside every library folder come back in `outside`. Answer: `{applied, pending, outside, projects}` |
 | `POST projects/create` `{name, color?, uuid?}` | `{id, projects}` |
 | `POST folders/add` `{path}` | Adds a folder to the library. Only do this when the user asked for it. |
+
+### Project notes (1.5.0)
+
+Notes belong to a project and are Markdown. AI Atelier's notes table is the only copy; Posting Organizer
+and Comix Assembly read and write it live.
+
+| Request | Answer |
+|---|---|
+| `GET notes?project=<uuid or id>&q=` | `{notes:[{id, title, excerpt, pinned, created, updated}]}`, pinned first, then newest. `404` for an unknown project. |
+| `GET note/<id>` | `{id, project_id, project_uuid, title, body, pinned, created, updated}` |
+| `POST notes/create` `{project, title, body, name?}` | The new note, as above. With `name`, an unknown project uuid creates the project (keeping the uuid). |
+| `POST notes/update` `{id, title?, body?, pinned?, base_updated, force?}` | `{updated}`. If the note changed since `base_updated`, `409 {error:"conflict", note}` with the current note; `force:true` overwrites. |
+| `POST notes/delete` `{id}` | `{ok:true}` |
+| `GET notes/signature` | `{sig}`, the same value as `notes_sig` in `info`. It changes whenever any note is created, edited or deleted. |
+
+`updated` is a timestamp in seconds with a fraction; send it back exactly as received. `note/<id>`,
+`notes/update` and `notes/delete` answer `404` when the note was deleted in another app.
+
+Images in notes use Markdown image syntax: `![alt](image:<id>)` for library images (fetch them with
+`thumb/<id>` or `file/<id>`), `![alt](comix:<asset id>)` for images that only exist in a comic. AI Atelier
+shows images it can't load as their alt text.
 
 ### On Android (planned)
 

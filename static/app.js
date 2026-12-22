@@ -1066,7 +1066,7 @@ $('#folderTree').addEventListener('click', async e => {
 
 // ------------------------------------------------------------------ folder browser / modal
 function openModal(html) { $('#modalBox').innerHTML = html; $('#modal').classList.remove('hidden'); }
-function closeModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; grid.focus({ preventScroll: true }); }
+function closeModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; $('#modalBox').className = 'modal-box'; grid.focus({ preventScroll: true }); }
 window.closeModal = closeModal;
 $('#modal').addEventListener('mousedown', e => { if (e.target.id === 'modal') closeModal(); });
 
@@ -1320,7 +1320,12 @@ function mdUrlOk(u) { return /^(https?:|image:|\/)/i.test(u); }
 function mdImg(alt, url) {
   const m = url.match(/^image:(\d+)$/);
   if (m) return `<img class="n-img" src="/thumb/${m[1]}" data-img="${m[1]}" alt="${alt}" title="${alt || 'Open full size'}">`;
-  return mdUrlOk(url) ? `<img class="n-img" src="${url}" alt="${alt}">` : '';
+  if (mdUrlOk(url)) return `<img class="n-img" src="${url}" alt="${alt}">`;
+  // an image that lives in another app (comix:…) or can't be shown: its alt text
+  return `<span class="n-imgchip" title="${esc(otherImageTitle(url))}">🖼 ${alt || 'image'}</span>`;
+}
+function otherImageTitle(url) {
+  return /^comix:/i.test(url) ? 'Image from Comix Assembly — open the note there to see it' : 'Image that AI Atelier can’t show: ' + url;
 }
 function mdInline(src) {
   const codes = [];
@@ -1454,6 +1459,7 @@ function renderEditor() {
       <button class="tb" data-n="delete" title="Delete note">🗑</button></div>
     <div class="n-tools">${TOOLS.map(t => t === '|' ? '<span class="sep"></span>' : `<button class="tb" data-md="${t[0]}" title="${t[2]}">${t[1]}</button>`).join('')}
       <span class="sep"></span>
+      <button class="tb" data-n="pick-images" title="Choose images from your library to insert (Ctrl+Shift+P)">🖼 Image…</button>
       <button class="tb" data-n="ins-images" title="Insert the images currently selected in the Images tab">＋ Selected images</button>
       <button class="tb" data-n="ins-prompt" title="Insert the prompt and settings of the selected image">＋ Prompt</button></div>
     <div class="n-conflict"></div>
@@ -1467,7 +1473,8 @@ function renderEditor() {
     resolveImage: url => {
       const m = /^image:(\d+)$/.exec(url);
       if (m) return { src: `/thumb/${m[1]}`, id: m[1] };
-      return /^https?:/i.test(url) ? { src: url } : null;
+      if (/^https?:/i.test(url)) return { src: url };
+      return /^[a-z][\w+.-]*:/i.test(url) ? { text: 'image', title: otherImageTitle(url) } : null;
     },
     onOpenImage: id => window.open('/file/' + id, '_blank'),
     onChange: doc => { N.cur.body = doc; markDirty(); schedulePreview(); },
@@ -1528,7 +1535,7 @@ async function flushNote(keepalive = false) { if (N.dirty && !N.conflict) await 
 function showConflict() {
   const slot = $('.n-conflict', notesEl);
   if (!slot) return;
-  slot.innerHTML = N.conflict ? `<div class="conflict">⚠ This note was changed in Posting Organizer while you were editing it here.
+  slot.innerHTML = N.conflict ? `<div class="conflict">⚠ This note was changed in another app (Posting Organizer or Comix Assembly) while you were editing it here.
       <span class="spacer" style="flex:1"></span><button class="btn small" data-conflict="theirs">Load their version</button>
       <button class="btn small" data-conflict="mine">Keep mine (overwrite)</button></div>` : '';
 }
@@ -1540,9 +1547,9 @@ async function notesChangedElsewhere() {
   if (!N.cur) return;
   let fresh;
   try { fresh = await api.get('/api/notes/' + N.cur.id); }
-  catch { N.cur = null; N.dirty = false; renderEditor(); toast('This note was deleted in Posting Organizer', true); return; }
+  catch { N.cur = null; N.dirty = false; renderEditor(); toast('This note was deleted in another app', true); return; }
   if (Math.abs(fresh.updated - N.cur.updated) < 1e-6) return;
-  if (!N.dirty) { N.cur = fresh; renderNoteList(); renderEditor(); toast('Note updated from Posting Organizer'); }
+  if (!N.dirty) { N.cur = fresh; renderNoteList(); renderEditor(); toast('Note updated from another app'); }
   else { N.conflict = fresh; showConflict(); setSaved('Not saved'); }
 }
 
@@ -1631,6 +1638,7 @@ notesEl.addEventListener('click', async e => {
       btn.classList.toggle('on', N.cur.pinned);
       await loadNoteList();
       break;
+    case 'pick-images': pickNoteImages(); break;
     case 'ins-images': {
       const ids = S.selected.size ? [...S.selected] : (S.focus >= 0 ? [S.ids[S.focus]] : []);
       if (!ids.length) return toast('Select images in the Images tab first', true);
@@ -1651,6 +1659,97 @@ notesEl.addEventListener('click', async e => {
 notesEl.addEventListener('input', debounce(e => {
   if (e.target.dataset && e.target.dataset.n === 'q') { N.q = e.target.value.trim(); loadNoteList(); }
 }, 250));
+
+// ------------------------------------------------------------------ image picker for notes
+// Like Comix Assembly's panel picker: filter by project / status / favorites / search, click an image
+// to insert it, Ctrl- or Shift-click to choose several.
+const PK = { project: null, status: '', fav: false, q: '', size: 150, ids: [], shown: 0, sel: [], seq: 0 };
+async function pickNoteImages() {
+  if (!N.ed || !N.cur) return;
+  if (PK.project === null || (PK.pid !== N.pid)) { PK.project = String(N.pid); PK.pid = N.pid; }
+  PK.sel = [];
+  const projects = S.lib.projects.filter(p => !p.archived || String(p.id) === PK.project);
+  openModal(`<div class="m-head">Insert images into “${esc(N.cur.title || 'Untitled note')}”</div>
+    <div class="pk-bar">
+      <select id="pkProject"><option value="">All images</option><option value="none">Not in a project</option>
+        ${projects.map(p => `<option value="${p.id}">${esc(p.name)} (${fmt(p.count)})</option>`).join('')}</select>
+      <select id="pkStatus"><option value="">Any status</option>
+        ${S.statuses.map(st => `<option value="${st.code ? st.code : 'unsorted'}">${esc(st.code ? st.label : 'No status')}</option>`).join('')}</select>
+      <button class="tb ${PK.fav ? 'on' : ''}" id="pkFav" title="Favorites only">★</button>
+      <input id="pkQ" placeholder="Search prompts, names…" spellcheck="false" value="${esc(PK.q)}">
+      <input id="pkSize" type="range" min="90" max="280" step="10" value="${PK.size}" title="Thumbnail size">
+    </div>
+    <div class="m-body pk-grid" id="pkGrid"></div>
+    <div class="m-foot"><span class="muted" id="pkInfo" style="margin-right:auto"></span>
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn primary" id="pkInsert" disabled>Insert</button></div>`);
+  $('#modalBox').classList.add('pk-box');
+  $('#pkProject').value = PK.project; $('#pkStatus').value = PK.status;
+  const grid = $('#pkGrid');
+  grid.style.setProperty('--pk', PK.size + 'px');
+  const reload = () => pickerLoad();
+  $('#pkProject').addEventListener('change', e => { PK.project = e.target.value; reload(); });
+  $('#pkStatus').addEventListener('change', e => { PK.status = e.target.value; reload(); });
+  $('#pkFav').addEventListener('click', e => { PK.fav = !PK.fav; e.currentTarget.classList.toggle('on', PK.fav); reload(); });
+  $('#pkQ').addEventListener('input', debounce(e => { PK.q = e.target.value.trim(); reload(); }, 250));
+  $('#pkQ').addEventListener('keydown', e => e.stopPropagation());
+  $('#pkSize').addEventListener('input', e => { PK.size = +e.target.value; grid.style.setProperty('--pk', PK.size + 'px'); });
+  $('#pkInsert').addEventListener('click', () => pickerInsert(PK.sel));
+  grid.addEventListener('scroll', () => { if (grid.scrollTop + grid.clientHeight > grid.scrollHeight - 400) pickerMore(); });
+  grid.addEventListener('click', e => {
+    const t = e.target.closest('[data-pk]');
+    if (!t) return;
+    const id = +t.dataset.pk;
+    if (e.ctrlKey || e.metaKey || e.shiftKey || PK.sel.length) {
+      if (e.shiftKey && PK.sel.length) {          // range from the last chosen image
+        const a = PK.ids.indexOf(PK.sel[PK.sel.length - 1]), b = PK.ids.indexOf(id);
+        for (let i = Math.min(a, b); i <= Math.max(a, b); i++) if (!PK.sel.includes(PK.ids[i])) PK.sel.push(PK.ids[i]);
+      } else {
+        const k = PK.sel.indexOf(id);
+        if (k >= 0) PK.sel.splice(k, 1); else PK.sel.push(id);
+      }
+      pickerMarks();
+    } else pickerInsert([id]);
+  });
+  pickerLoad();
+  setTimeout(() => $('#pkQ') && $('#pkQ').focus(), 30);
+}
+async function pickerLoad() {
+  const seq = ++PK.seq;
+  const p = new URLSearchParams({ q: PK.q, status: PK.status, project: PK.project, fav: PK.fav ? '1' : '0', sort: 'new', recursive: '1' });
+  let d;
+  try { d = await api.get('/api/images?' + p); } catch (e) { return toast(e.message, true); }
+  if (seq !== PK.seq || !$('#pkGrid')) return;
+  PK.ids = d.ids; PK.shown = 0;
+  $('#pkGrid').innerHTML = PK.ids.length ? '' : '<div class="empty-note" style="padding:20px">No images match.</div>';
+  $('#pkGrid').scrollTop = 0;
+  pickerMore(); pickerMarks();
+}
+function pickerMore() {
+  const grid = $('#pkGrid');
+  if (!grid || PK.shown >= PK.ids.length) return;
+  const next = PK.ids.slice(PK.shown, PK.shown + 120);
+  PK.shown += next.length;
+  grid.insertAdjacentHTML('beforeend', next.map(id =>
+    `<div class="pk-t" data-pk="${id}"><img loading="lazy" src="/thumb/${id}" alt=""><b></b></div>`).join(''));
+  pickerMarks();
+}
+function pickerMarks() {
+  document.querySelectorAll('#pkGrid [data-pk]').forEach(t => {
+    const k = PK.sel.indexOf(+t.dataset.pk);
+    t.classList.toggle('on', k >= 0);
+    t.querySelector('b').textContent = k >= 0 ? k + 1 : '';
+  });
+  const btn = $('#pkInsert');
+  if (btn) { btn.disabled = !PK.sel.length; btn.textContent = PK.sel.length > 1 ? `Insert ${PK.sel.length} images` : 'Insert'; }
+  const info = $('#pkInfo');
+  if (info) info.textContent = `${fmt(PK.ids.length)} image${PK.ids.length === 1 ? '' : 's'} · click to insert, Ctrl+click to choose several`;
+}
+function pickerInsert(ids) {
+  if (!ids.length || !N.ed) return;
+  closeModal();
+  N.ed.insert(ids.map(id => `![](image:${id})`).join(' ') + ' ');
+}
 
 // ------------------------------------------------------------------ top bar controls
 const sortSel = $('#sort');
@@ -1751,6 +1850,7 @@ document.addEventListener('keydown', e => {
   if (!$('#popover').classList.contains('hidden')) { if (e.key === 'Escape') closePopover(); return; }
   const t = e.target;
   const typing = (t.tagName === 'INPUT' && !['checkbox', 'range', 'color'].includes(t.type)) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT';
+  if (S.view === 'notes' && (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); pickNoteImages(); return; }
   if (S.view === 'notes' && t.id !== 'q') return;
   if (typing) {
     if (e.key === 'Escape' || (e.key === 'Enter' && t.id === 'q') || (e.key === 'ArrowDown' && t.id === 'q')) {

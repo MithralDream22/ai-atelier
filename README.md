@@ -213,13 +213,18 @@ tracking to-dos. Notes save automatically, and you can pin and search them.
 - **Markdown:** `# headings`, `**bold**`, `*italic*`, `~~strike~~`, `==highlight==`, lists,
   `- [ ] checklists` (click the boxes), `> quotes`, code blocks with a copy button, and links (Ctrl+click
   to open). Lists continue when you press Enter.
+- **🖼 Image…** (`Ctrl+Shift+P`) opens a picker with your library, starting with this project's images.
+  Filter by project, status, favorites or search, and click an image to insert it. Ctrl+click (or
+  Shift+click for a range) chooses several, then **Insert**.
 - **＋ Selected images** inserts the images you selected in the Images tab as thumbnails.
 - **＋ Prompt** inserts the selected image's full prompt, character prompts and settings as a copyable
   block.
 
-Notes are shared with **Posting Organizer**, the companion app for planning posts, if you use it: both apps edit the same
+Notes are shared with **Posting Organizer**, the companion app for planning posts, and with **Comix
+Assembly**, where a comic shows the notes of the AI Atelier project it's linked to. All apps edit the same
 notes, and changes made in one appear in the other within a couple of seconds. If both apps change the
 same note at the same moment, a banner asks which version to keep instead of overwriting either.
+Images that only exist in a comic show here as a small labelled chip.
 
 ### Files
 

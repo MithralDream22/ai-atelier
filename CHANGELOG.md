@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0
+
+- **Image picker for notes:** 🖼 Image… (`Ctrl+Shift+P`) opens your library in a pop-up, starting with
+  the note's project, with project, status, favorite and search filters and a size slider. Click to
+  insert an image, Ctrl+click or Shift+click to insert several.
+- **Notes shared with Comix Assembly:** a comic shows and edits the notes of its AI Atelier project.
+  New Atelier Link routes for notes, `notes_sig` in `info`, and image lookup by file path.
+- Images from other apps (such as `comix:` images) show as a labelled chip instead of a broken image.
+- The conflict banner now names either companion app.
+- **New icon:** teal-green, after Dreamweaver's Deep Sea theme.
+
 ## 1.4.0
 
 - **Desktop app with its own window** (Electron) for Linux and, new, **Windows**. Python is bundled, so

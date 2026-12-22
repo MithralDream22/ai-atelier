@@ -68,6 +68,20 @@ class ImageWidget extends WidgetType {
   ignoreEvent() { return false; }
 }
 
+// An image the editor can't show (e.g. one that lives in another app): its alt text as a chip
+class ImageChipWidget extends WidgetType {
+  constructor(text, title) { super(); this.text = text; this.title = title; }
+  eq(o) { return o.text === this.text && o.title === this.title; }
+  toDOM() {
+    const el = document.createElement("span");
+    el.className = "cm-lp-imgchip";
+    el.textContent = "🖼 " + (this.text || "image");
+    if (this.title) el.title = this.title;
+    return el;
+  }
+  ignoreEvent() { return false; }
+}
+
 class CheckboxWidget extends WidgetType {
   constructor(checked, pos) { super(); this.checked = checked; this.pos = pos; }
   eq(o) { return o.checked === this.checked && o.pos === this.pos; }
@@ -183,6 +197,11 @@ function buildDecorations(view, resolveImage) {
             const alt = marks.length >= 2 ? doc.sliceString(marks[0].to, marks[1].from) : "";
             const res = resolveImage(url);
             if (!res) return false;
+            if (res.text != null) {
+              if (isActive(ref.from, ref.to)) return false;     // show the source while editing it
+              out.push(Decoration.replace({ widget: new ImageChipWidget(alt || res.text, res.title) }).range(ref.from, ref.to));
+              return false;
+            }
             out.push(Decoration.replace({ widget: new ImageWidget(res.src, alt, res.id) }).range(ref.from, ref.to));
             return false;
           }
