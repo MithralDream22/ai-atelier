@@ -105,3 +105,15 @@ On a failure the Bundle has `status: 503` and `error`, e.g. when AI Atelier hasn
 to files yet. The companion app needs
 `<queries><package android:name="io.github.mithraldream22.aiatelier" /></queries>` in its manifest
 (Android 11+ hides other apps' providers otherwise).
+
+### Send to a companion app (1.7.0)
+
+AI Atelier's **Send to Dreamweaver** button puts images into an outbox for that app. The app picks them
+up by asking every couple of seconds while it runs; images wait until it does.
+
+| Request | Answer |
+|---|---|
+| `GET outbox?app=dreamweaver` | `{images:[{id, name, path}]}`, then the outbox is empty. Fetch each with `file/<id>`. |
+
+AI Atelier shows "sent" when the app asked within the last 8 seconds, otherwise it says the images will
+arrive once the app is open.

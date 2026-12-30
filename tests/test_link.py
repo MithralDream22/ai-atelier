@@ -164,3 +164,14 @@ def test_link_notes_shared_with_companion_apps(lib):
         assert [i["path"] for i in imgs] == [os.path.abspath(path)]
     finally:
         httpd.shutdown()
+
+
+def test_send_to_companion_outbox(lib):
+    link = lib.app.link
+    assert not link.connected("dreamweaver")
+    link.send("dreamweaver", [{"id": 1, "name": "a.png", "path": "/x/a.png"}])
+    link.send("dreamweaver", [{"id": 1, "name": "a.png", "path": "/x/a.png"}, {"id": 2, "name": "b.png", "path": "/x/b.png"}])
+    got = link.take_outbox("dreamweaver")
+    assert [i["id"] for i in got] == [1, 2]          # no duplicates, in order
+    assert link.take_outbox("dreamweaver") == []      # picked up once
+    assert link.connected("dreamweaver")              # it asked just now

@@ -246,6 +246,7 @@ With images selected, the info panel offers *Copy to folder…*, *Move to folder
 to the trash asks first and is recoverable. **Show in folder** opens your file manager with the image
 selected.
 
+- **Send to Dreamweaver** imports the image (or all selected images) into NAI Dreamweaver Studio's history, with its settings, ready for Re-use, Img2Img or the canvas. If Dreamweaver isn't open, the images arrive as soon as it is (Dreamweaver 1.19.0 or newer).
 - **GIMP** (`G`) opens the image in GIMP. AI Atelier finds GIMP on its own, including the Flatpak version.
   If yours is somewhere unusual, start AI Atelier with `--gimp "<command>"`.
 - **Copy image** (`Ctrl+C`) puts the picture itself on the clipboard, ready to paste into GIMP, a chat or

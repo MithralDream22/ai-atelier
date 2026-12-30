@@ -777,6 +777,16 @@ def make_handler(app: App):
                 b = self.body()
                 if p.startswith("/api/link/"):
                     return self.link_post(p[10:], b)
+                if p == "/api/send":
+                    to = b.get("app") or ""
+                    if to not in SEND_APPS:
+                        raise ValueError("Unknown app")
+                    rows = app.paths_for(b.get("ids") or [])
+                    items = [{"id": i, "name": os.path.basename(path), "path": path} for i, path in rows if os.path.exists(path)]
+                    if not items:
+                        raise ValueError("The file is missing")
+                    app.link.send(to, items)
+                    return self.send_json({"ok": True, "n": len(items), "connected": app.link.connected(to)})
                 if p == "/api/tag":
                     st = b.get("status")
                     n = app.db.apply_tags(b.get("ids") or [], fav=b.get("fav"),
@@ -898,6 +908,8 @@ def make_handler(app: App):
                 return self.send_json(app.link_notes(q))
             if p == "notes/signature":
                 return self.send_json({"sig": app.db.notes_signature()})
+            if p == "outbox":
+                return self.send_json({"images": app.link.take_outbox(q.get("app") or "")})
             if p.startswith("note/"):
                 n = app.link_note(int(p[5:]))
                 return self.send_json(n) if n else self.send_error_json(404, "note not found (deleted?)")
@@ -953,6 +965,9 @@ def make_handler(app: App):
                 pass
 
     return Handler
+
+
+SEND_APPS = {"dreamweaver": "NAI Dreamweaver Studio"}
 
 
 class Server(ThreadingHTTPServer):

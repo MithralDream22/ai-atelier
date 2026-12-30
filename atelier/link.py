@@ -61,6 +61,26 @@ class Link:
         self.path = os.path.join(app.data_dir, LINK_FILE)
         self._pending: dict[str, tuple[float, dict]] = {}
         self._lock = threading.Lock()
+        self._outbox: dict[str, list[dict]] = {}   # companion app -> images waiting to be picked up
+        self._seen: dict[str, float] = {}          # companion app -> last time it asked for its outbox
+
+    # ------------------------------------------------------------ send to a companion app
+    def send(self, app_key: str, items: list[dict]):
+        """Queue images for a companion app (it picks them up with GET outbox?app=...)."""
+        with self._lock:
+            box = self._outbox.setdefault(app_key, [])
+            have = {i["id"] for i in box}
+            box += [i for i in items if i["id"] not in have]
+            del box[:-500]
+            return len(box)
+
+    def take_outbox(self, app_key: str):
+        with self._lock:
+            self._seen[app_key] = time.time()
+            return self._outbox.pop(app_key, [])
+
+    def connected(self, app_key: str, within: float = 8.0):
+        return time.time() - self._seen.get(app_key, 0) < within
 
     # ------------------------------------------------------------ discovery file
     def publish(self, url):

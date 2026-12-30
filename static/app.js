@@ -559,7 +559,8 @@ function renderViewerBar() {
     `<button class="sbtn" data-act="pick-project">＋ Project <span class="k">P</span></button>` +
     projectChipsHTML([id], true) +
     `<span class="spacer" style="flex:1"></span><button class="sbtn" data-act="gimp" title="Open in GIMP">GIMP <span class="k">G</span></button>` +
-    `<button class="sbtn" data-act="copy-image" title="Copy the image to the clipboard">Copy <span class="k">Ctrl+C</span></button>`;
+    `<button class="sbtn" data-act="copy-image" title="Copy the image to the clipboard">Copy <span class="k">Ctrl+C</span></button>` +
+    (ANDROID ? '' : `<button class="sbtn" data-act="dreamweaver" title="Send to NAI Dreamweaver Studio as an imported image">→ Dreamweaver</button>`);
 }
 
 async function androidFile(id, how) {
@@ -571,6 +572,14 @@ async function openInGimp(id) {
   try {
     const r = await api.post('/api/gimp', { id });
     toast(r.used === 'gimp' ? 'Opening in GIMP…' : 'GIMP was not found, so the file opened in your default app. Start AI Atelier with --gimp "<command>" to set it.', r.used !== 'gimp');
+  } catch (e) { toast(e.message, true); }
+}
+async function sendToDreamweaver(ids) {
+  if (!ids || !ids.length) return;
+  try {
+    const r = await api.post('/api/send', { app: 'dreamweaver', ids });
+    const what = r.n === 1 ? 'Image' : `${fmt(r.n)} images`;
+    toast(r.connected ? `${what} sent to Dreamweaver` : `${what} will arrive in Dreamweaver as soon as it is open (it needs to be running on this computer)`);
   } catch (e) { toast(e.message, true); }
 }
 async function copyImage(id) {
@@ -765,6 +774,7 @@ function detailHTML(d) {
       <button class="btn small" data-act="reveal">Show in folder</button>
       <button class="btn small" data-act="gimp" title="Open in GIMP">GIMP <kbd>G</kbd></button>
       <button class="btn small" data-act="copy-image" title="Copy the image to the clipboard, ready to paste">Copy image <kbd>Ctrl+C</kbd></button>
+      ${ANDROID ? '' : `<button class="btn small" data-act="dreamweaver" title="Send to NAI Dreamweaver Studio as an imported image (all selected images, if several are selected)">Send to Dreamweaver</button>`}
       <button class="btn small" data-act="open">${ANDROID ? 'Open in…' : 'Open'}</button>
       <button class="btn small android-only" data-act="share">Share</button>
       <button class="btn small" data-act="copy" data-k="${stash(d.path)}" data-label="Path copied">Copy path</button>
@@ -845,6 +855,7 @@ async function panelClick(e) {
       if (focusId != null) api.post('/api/open', { id: focusId }).catch(err => toast(err.message, true)); break;
     case 'gimp': if (focusId != null) openInGimp(focusId); break;
     case 'copy-image': if (focusId != null) copyImage(focusId); break;
+    case 'dreamweaver': sendToDreamweaver(S.selected.size > 1 ? [...S.selected] : focusId != null ? [focusId] : ids); break;
     case 'copy': copyText(TEXTS.get(t.dataset.k) ?? '', t.dataset.label || 'Copied'); break;
     case 'tag': {
       const tagText = cleanTag(t.textContent);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+
+- **Send to Dreamweaver:** a button in the image panel and the viewer sends the image (or all selected
+  images) to NAI Dreamweaver Studio, which imports it straight into its history. If Dreamweaver isn't
+  open yet, the images arrive as soon as it is. New Atelier Link route `outbox`.
+
 ## 1.6.0
 
 - **AI Atelier for Android.** The same library, search, sorting, projects and notes, in an Android app
