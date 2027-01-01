@@ -258,6 +258,13 @@ class Database:
             "SELECT COUNT(*) FROM images WHERE missing=1").fetchone()[0]
         return out
 
+    def models(self):
+        """[[model, count]] for the sidebar; '' = images without a model in their metadata."""
+        c = self.conn()
+        return [[m or "", n] for m, n in c.execute(
+            "SELECT IFNULL(model, ''), COUNT(*) FROM images WHERE missing=0 "
+            "GROUP BY IFNULL(model, '') ORDER BY COUNT(*) DESC")]
+
     def dirs(self):
         c = self.conn()
         return [[d, n] for d, n in c.execute(

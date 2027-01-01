@@ -55,7 +55,7 @@ async function copyText(text, label = 'Copied') {
 // ------------------------------------------------------------------ prefs
 const DEFAULT_PREFS = {
   tile: 190, sort: 'new', recursive: true, hideRejected: false, panel: true, auto: false,
-  expanded: {}, lastPath: '', showArchived: false, noteMode: 'live', filter: { q: '', status: '', project: '', dir: '', fav: false },
+  expanded: {}, lastPath: '', showArchived: false, noteMode: 'live', filter: { q: '', status: '', project: '', dir: '', fav: false, model: '' }, folded: {},
 };
 let prefs;
 try { prefs = Object.assign({}, DEFAULT_PREFS, JSON.parse(localStorage.getItem('atelier.prefs') || '{}')); }
@@ -294,7 +294,7 @@ let loadSeq = 0;
 function filterParams() {
   const f = prefs.filter;
   const p = new URLSearchParams({
-    q: f.q || '', status: f.status || '', project: f.project || '', dir: f.dir || '',
+    q: f.q || '', status: f.status || '', project: f.project || '', dir: f.dir || '', model: f.model || '',
     recursive: prefs.recursive ? '1' : '0', fav: f.fav ? '1' : '0',
     hide_rejected: prefs.hideRejected ? '1' : '0', sort: prefs.sort, seed: String(S.seed),
   });
@@ -517,6 +517,90 @@ document.addEventListener('mousedown', e => {
   const pop = $('#popover');
   if (!pop.classList.contains('hidden') && !pop.contains(e.target)) pop.classList.add('hidden');
 });
+
+// ------------------------------------------------------------------ right-click menu on images
+const ctx = $('#ctxMenu');
+function closeCtx() { ctx.classList.add('hidden'); ctx.innerHTML = ''; }
+function openCtxMenu(x, y, ids) {
+  const one = ids.length === 1, id = ids[0];
+  const allFav = ids.every(i => favOf(i));
+  const st = ids.every(i => statusOf(i) === statusOf(id)) ? statusOf(id) : -1;
+  const item = (act, ic, label, k = '', cls = '') =>
+    `<button class="ci ${cls}" data-ctx="${act}"><span class="ic">${ic}</span><span>${label}</span>${k ? `<span class="k">${k}</span>` : ''}</button>`;
+  const name = one ? (S.details.get(id)?.name || '') : `${fmt(ids.length)} images`;
+  let h = name ? `<div class="head">${esc(name)}</div>` : '';
+  if (one) h += item('view', '⤢', 'View', 'Enter');
+  h += item('fav', allFav ? '♥' : '♡', allFav ? 'Remove from favorites' : 'Add to favorites', 'F', allFav ? 'on' : '');
+  h += '<div class="sep"></div>';
+  for (const s of S.statuses) {
+    h += `<button class="ci ${st === s.code ? 'on' : ''}" data-ctx="status" data-code="${s.code}"><span class="ic"><span class="dot" style="background:${s.color}"></span></span>
+      <span>${esc(s.code ? s.label : 'Unsorted')}</span><span class="k">${st === s.code ? '✓' : s.key_hint}</span></button>`;
+  }
+  h += '<div class="sep"></div>';
+  h += item('project', '＋', 'Add to project…', 'P');
+  h += item('dreamweaver', '➜', 'Send to Dreamweaver');
+  h += '<div class="sep"></div>';
+  if (one) {
+    h += item('gimp', '✎', ANDROID ? 'Open in…' : 'Open in GIMP', ANDROID ? '' : 'G');
+    if (!ANDROID) h += item('reveal', '📁', 'Show in folder');
+    h += item('copy-image', '⧉', 'Copy image', ANDROID ? '' : 'Ctrl+C');
+    h += item('copy-prompt', '❝', 'Copy prompt and settings');
+    if (!ANDROID) h += item('copy-path', '⌁', 'Copy path');
+    h += '<div class="sep"></div>';
+  }
+  h += item('export', '⇢', 'Copy to folder…');
+  h += item('export-move', '⇥', 'Move to folder…');
+  h += item('trash', '🗑', one ? 'Move to trash' : `Move ${fmt(ids.length)} to trash`, 'Del', 'danger');
+  ctx.innerHTML = h;
+  ctx.dataset.ids = ids.join(',');
+  ctx.classList.remove('hidden');
+  const r = ctx.getBoundingClientRect();
+  ctx.style.left = Math.max(6, Math.min(innerWidth - r.width - 6, x)) + 'px';
+  ctx.style.top = Math.max(6, Math.min(innerHeight - r.height - 6, y)) + 'px';
+  ctx._at = { x, y };
+}
+ctx.addEventListener('click', async e => {
+  const b = e.target.closest('[data-ctx]');
+  if (!b) return;
+  const ids = ctx.dataset.ids.split(',').map(Number), id = ids[0], at = ctx._at;
+  closeCtx();
+  switch (b.dataset.ctx) {
+    case 'view': if (S.index.has(id)) openViewer(S.index.get(id)); break;
+    case 'fav': toggleFav(ids); break;
+    case 'status': setStatus(+b.dataset.code, ids, false); break;
+    case 'project': openProjectPicker({ getBoundingClientRect: () => ({ left: at.x, bottom: at.y, top: at.y, width: 0 }) }); break;
+    case 'dreamweaver': sendToDreamweaver(ids); break;
+    case 'gimp': openInGimp(id); break;
+    case 'reveal': api.post('/api/reveal', { id }).catch(err => toast(err.message, true)); break;
+    case 'copy-image': copyImage(id); break;
+    case 'copy-prompt': {
+      const d = await getDetail(id);
+      if (!d.record) return toast('This image has no prompt in its metadata', true);
+      copyText(recordText(d), 'Prompt copied');
+      break;
+    }
+    case 'copy-path': { const d = await getDetail(id); copyText(d.path, 'Path copied'); break; }
+    case 'export': exportDialog(ids, false); break;
+    case 'export-move': exportDialog(ids, true); break;
+    case 'trash': trashIds(ids); break;
+  }
+});
+inner.addEventListener('contextmenu', e => {
+  if (ANDROID) return;                          // a long-press selects on Android
+  const t = e.target.closest('.tile');
+  if (!t) return;
+  e.preventDefault();
+  const i = +t.dataset.i, id = S.ids[i];
+  // like file managers: right-clicking outside the selection selects just that image
+  if (!S.selected.has(id)) { S.selected = new Set([id]); S.anchor = i; }
+  S.focus = i;
+  selectionChanged();
+  getDetail(id).catch(() => { }).finally(() => openCtxMenu(e.clientX, e.clientY, [...S.selected]));
+});
+document.addEventListener('mousedown', e => { if (!ctx.classList.contains('hidden') && !ctx.contains(e.target)) closeCtx(); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !ctx.classList.contains('hidden')) { closeCtx(); e.stopPropagation(); } }, true);
+grid.addEventListener('scroll', closeCtx);
+window.addEventListener('blur', closeCtx);
 
 // ------------------------------------------------------------------ viewer
 const vImg = $('#vImg'), vStage = $('#vStage');
@@ -921,6 +1005,7 @@ function renderActiveFilters() {
   if (f.status) chips.push(['status', f.status === 'unsorted' ? 'Unsorted' : S.statusBy[+f.status]?.label || f.status]);
   if (f.project === 'none') chips.push(['project', 'No project']);
   if (f.dir) chips.push(['dir', '📁 ' + f.dir.split(/[\\/]/).filter(Boolean).pop()]);
+  if (f.model) chips.push(['model', '⚙ ' + (f.model === 'none' ? 'No model' : modelLabel(f.model))]);
   $('#activeFilters').innerHTML = chips.map(([k, l]) => `<span class="chip" title="${esc(k === 'dir' ? f.dir : l)}"><span>${esc(l)}</span><button data-k="${k}">×</button></span>`).join('');
 }
 $('#activeFilters').addEventListener('click', e => {
@@ -972,12 +1057,67 @@ function renderSidebar() {
     ? `<button class="side-sub" data-arch-toggle>${prefs.showArchived ? '▾' : '▸'} Archived · ${archived.length}</button>` +
       (prefs.showArchived ? archived.map(projItemHTML).join('') : '')
     : '';
+  // models
+  const models = S.lib.models || [];
+  $('#modelList').innerHTML = models.map(([m, n]) => {
+    const val = m || 'none';
+    return `<button class="side-item ${f.model === val ? 'active' : ''}" data-model="${esc(val)}" title="${esc(m || 'Images without a model in their metadata')}">
+      <span class="dot" style="background:${m ? modelColor(m) : 'transparent'};${m ? '' : 'border:1.5px solid #4b4f57'}"></span>
+      <span class="lbl">${esc(m ? modelLabel(m) : 'No model')}</span><span class="count">${fmt(n)}</span></button>`;
+  }).join('') || '<div class="empty-note">No images yet.</div>';
+  for (const b of document.querySelectorAll('[data-fold]')) {
+    const shut = !!(prefs.folded || {})[b.dataset.fold];
+    b.querySelector('.caret').textContent = shut ? '▸' : '▾';
+    $(`[data-foldbox="${b.dataset.fold}"]`).classList.toggle('hidden', shut);
+  }
+  const rej = (S.lib.counts.status || {})['4'] || 0;
+  $('#deleteRejected').classList.toggle('hidden', !rej);
   renderTree();
   $('#hideRejected').checked = prefs.hideRejected;
   $('#recursive').checked = prefs.recursive;
 }
 
 $('#favToggle').onclick = () => setFilter('fav', !prefs.filter.fav);
+$('#modelList').addEventListener('click', e => {
+  const b = e.target.closest('[data-model]');
+  if (b) setFilter('model', b.dataset.model);
+});
+document.querySelectorAll('[data-fold]').forEach(b => b.addEventListener('click', () => {
+  prefs.folded = prefs.folded || {};
+  prefs.folded[b.dataset.fold] = !prefs.folded[b.dataset.fold];
+  savePrefs(); renderSidebar();
+}));
+// "NovelAI Diffusion V4.5 Curated" -> "NAI V4.5 Curated": shorter, still unique
+function modelLabel(m) { return String(m).replace(/^NovelAI Diffusion\s*/i, 'NAI ').replace(/^Stable Diffusion\s*/i, 'SD '); }
+function modelColor(m) {
+  let h = 0;
+  for (const ch of String(m)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return `hsl(${h % 360} 55% 60%)`;
+}
+$('#deleteRejected').onclick = deleteRejectedDialog;
+async function deleteRejectedDialog() {
+  let s;
+  try { s = await api.post('/api/trash/rejected', { dry_run: true }); } catch (e) { return toast(e.message, true); }
+  const mb = (s.bytes / 1048576).toLocaleString(undefined, { maximumFractionDigits: 1 });
+  const kept = [s.kept_fav && `${fmt(s.kept_fav)} favorite${s.kept_fav === 1 ? '' : 's'}`,
+    s.kept_project && `${fmt(s.kept_project)} in a project`].filter(Boolean).join(' and ');
+  openModal(`<div class="m-head">Delete rejected images</div><div class="m-body">
+      ${s.delete ? `<p><b>${fmt(s.delete)}</b> of your ${fmt(s.rejected)} rejected images (${mb} MB) will be moved to the
+        ${ANDROID ? '“AI Atelier Trash” folder' : 'trash / recycle bin'}.</p>`
+        : `<p>None of your ${fmt(s.rejected)} rejected images can be deleted: they're all kept.</p>`}
+      ${s.kept ? `<p class="muted">Kept: ${fmt(s.kept)} rejected image${s.kept === 1 ? '' : 's'} (${kept}). Favorites and images in a project are never deleted this way.</p>` : ''}
+    </div><div class="m-foot"><button class="btn" onclick="closeModal()">Cancel</button>
+      ${s.delete ? `<button class="btn danger" id="delRejGo">Delete ${fmt(s.delete)} image${s.delete === 1 ? '' : 's'}</button>` : ''}</div>`);
+  const go = $('#delRejGo');
+  if (go) go.onclick = async () => {
+    go.disabled = true; go.textContent = 'Deleting…';
+    try {
+      const d = await api.post('/api/trash/rejected', {});
+      closeModal(); toast(`Moved ${fmt(d.n)} rejected images to the trash`);
+      S.selected.clear(); await loadImages({ keep: true }); refreshLibrary();
+    } catch (e) { toast(e.message, true); go.disabled = false; }
+  };
+}
 $('#statusList').addEventListener('click', e => {
   const b = e.target.closest('[data-status]');
   if (b) setFilter('status', b.dataset.status);
@@ -1818,8 +1958,8 @@ window.androidBack = () => {
   if (S.selected.size > 1 || touchSelect) { S.selected.clear(); touchSelect = false; selectionChanged(); return true; }
   if (document.body.classList.contains('panel-open')) { document.body.classList.remove('panel-open'); return true; }
   if (S.view === 'notes') { setView('images'); return true; }
-  if (prefs.filter.project || prefs.filter.q || prefs.filter.status || prefs.filter.dir || prefs.filter.fav) {
-    prefs.filter = { q: '', status: '', project: '', dir: '', fav: false }; savePrefs();
+  if (prefs.filter.project || prefs.filter.q || prefs.filter.status || prefs.filter.dir || prefs.filter.fav || prefs.filter.model) {
+    prefs.filter = { ...DEFAULT_PREFS.filter }; savePrefs();
     $('#q').value = ''; S.view = 'images'; $('#notes').classList.add('hidden'); document.body.classList.remove('notes-mode');
     loadLibrary(); loadImages(); return true;
   }

@@ -31,7 +31,11 @@ SORTS = {
     "tagged": "IFNULL(i.tagged, 0) DESC, i.mtime DESC",
     "pixels": "(IFNULL(i.width,0) * IFNULL(i.height,0)) DESC, i.mtime DESC",
     "seed": "i.seed ASC, i.mtime DESC",
+    "model": "IFNULL(i.model, '') = '' ASC, i.model COLLATE NOCASE ASC, i.mtime DESC",
 }
+# Rejected images that "Delete rejected" removes: not a favorite and in no project
+REJECTED_LOOSE = ("i.missing = 0 AND i.status = 4 AND i.fav = 0 AND NOT EXISTS "
+                  "(SELECT 1 FROM image_projects ip WHERE ip.image_id = i.id)")
 PROJECT_COLORS = ["#e879f9", "#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa",
                   "#22d3ee", "#fb923c", "#a3e635", "#f472b6"]
 
@@ -182,6 +186,12 @@ class App:
             clauses.append("EXISTS (SELECT 1 FROM image_projects ip WHERE ip.image_id = i.id "
                            "AND ip.project_id = ?)")
             args.append(int(pj))
+        m = q.get("model")
+        if m == "none":
+            clauses.append("IFNULL(i.model, '') = ''")
+        elif m:
+            clauses.append("i.model = ?")
+            args.append(m)
         d = q.get("dir", "")
         if d:
             if q.get("recursive", "1") == "1":
@@ -245,7 +255,22 @@ class App:
             "projects": self.db.projects(),
             "counts": self.db.counts(),
             "dirs": self.db.dirs(),
+            "models": self.db.models(),
         }
+
+    def rejected_summary(self):
+        c = self.db.conn()
+        total = c.execute("SELECT COUNT(*) FROM images i WHERE i.missing=0 AND i.status=4").fetchone()[0]
+        n, size = c.execute(f"SELECT COUNT(*), IFNULL(SUM(i.size), 0) FROM images i WHERE {REJECTED_LOOSE}").fetchone()
+        fav = c.execute("SELECT COUNT(*) FROM images i WHERE i.missing=0 AND i.status=4 AND i.fav=1").fetchone()[0]
+        proj = c.execute("SELECT COUNT(*) FROM images i WHERE i.missing=0 AND i.status=4 AND EXISTS "
+                         "(SELECT 1 FROM image_projects ip WHERE ip.image_id = i.id)").fetchone()[0]
+        return {"rejected": total, "delete": n, "bytes": size, "kept": total - n, "kept_fav": fav, "kept_project": proj}
+
+    def delete_rejected(self):
+        """Moves every rejected image that isn't a favorite and isn't in a project to the trash."""
+        ids = [r[0] for r in self.db.conn().execute(f"SELECT i.id FROM images i WHERE {REJECTED_LOOSE}")]
+        return self.trash(ids) if ids else 0
 
     def set_main_project(self, pid):
         if pid is not None:
@@ -878,6 +903,11 @@ def make_handler(app: App):
                 if p == "/api/import/breadboard":
                     n = app.importer.start(b.get("path") or None)
                     return self.send_json({"ok": True, "tagged": n})
+                if p == "/api/trash/rejected":
+                    if b.get("dry_run"):
+                        return self.send_json(app.rejected_summary())
+                    n = app.delete_rejected()
+                    return self.send_json({"ok": True, "n": n})
                 if p == "/api/trash":
                     n = app.trash(b.get("ids") or [])
                     return self.send_json({"ok": True, "n": n})

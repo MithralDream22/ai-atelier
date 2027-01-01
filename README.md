@@ -180,6 +180,16 @@ panel:
 
 ![Eight selected images with the bulk actions panel](docs/screenshots/bulk.png)
 
+### Cleaning up, models and the right-click menu
+
+- **Delete rejected…** (under the statuses) moves every rejected image to the trash, except favorites and
+  images that are in a project. You see how many go and how many stay before confirming.
+- **Models** in the sidebar lists every model in your library; click one to see only its images. You can
+  also sort by model. Click the **Projects** or **Models** heading to fold that list away.
+- **Right-click** an image for a menu with everything you can do to it: view, favorite, status, project,
+  Dreamweaver, GIMP, show in folder, copy image / prompt / path, copy or move to a folder, and trash. With
+  several images selected, the menu works on all of them.
+
 ### Projects
 
 - **Add images to a project:** select images and press **P**. Type to find a project, press Enter to add or

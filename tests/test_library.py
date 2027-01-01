@@ -133,3 +133,29 @@ def test_note_stamp_always_increases(lib, monkeypatch):
     first = db.note_update(nid, body="b")
     second = db.note_update(nid, body="c")
     assert second > first >= 1000.0
+
+
+def test_delete_rejected_keeps_favorites_and_project_images(lib, tmp_path, monkeypatch):
+    import atelier.server as srv
+    from conftest import novelai_comment, save_novelai_png
+    for i in range(5):
+        save_novelai_png(str(lib.folder / f"r{i}.png"), novelai_comment(seed=i))
+    lib.scanner.add_folder(str(lib.folder))
+    assert lib.scanner.wait_until_idle()
+    ids = sorted(r[0] for r in lib.db.conn().execute("SELECT id FROM images"))
+    pid = lib.app.project_create("Keep")
+    lib.db.apply_tags(ids[:4], status=4)                # 4 rejected, 1 unsorted
+    lib.db.apply_tags([ids[0]], fav=True)               # rejected + favorite
+    lib.db.apply_tags([ids[1]], add_projects=[pid])     # rejected + project
+    trashed = []
+    monkeypatch.setattr(srv, "IS_ANDROID", True)
+    monkeypatch.setattr(srv, "android_trash", lambda p: trashed.append(os.path.basename(p)))
+    s = lib.app.rejected_summary()
+    assert (s["rejected"], s["delete"], s["kept"], s["kept_fav"], s["kept_project"]) == (4, 2, 2, 1, 1)
+    assert lib.app.delete_rejected() == 2
+    left = {r[0] for r in lib.db.conn().execute("SELECT id FROM images")}
+    assert left == {ids[0], ids[1], ids[4]} and len(trashed) == 2
+    models = lib.db.models()
+    assert sum(n for _, n in models) == 3
+    m = models[0][0]
+    assert len(lib.app.list_images({"model": m or "none"})["ids"]) == models[0][1]

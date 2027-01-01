@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.0
+
+- **Delete rejected…** under the statuses: moves every rejected image to the trash, except favorites and
+  images in a project. It shows how many go and how many stay before anything happens.
+- **Models** in the sidebar: every model in your library with its count; click one to show only its
+  images. "Model" is also a sort order.
+- The **Projects** and **Models** lists fold away with a click on their heading.
+- **Right-click menu** on images: view, favorite, status, add to project, send to Dreamweaver, GIMP,
+  show in folder, copy image / prompt / path, copy or move to a folder, trash. Right-clicking outside the
+  selection selects that image first; inside it, the menu works on all selected images.
+
 ## 1.7.0
 
 - **Send to Dreamweaver:** a button in the image panel and the viewer sends the image (or all selected
